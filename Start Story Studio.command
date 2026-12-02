@@ -11,7 +11,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 runtime="$HOME/Library/Application Support/Story Studio Runtime"
 version=v24.22.3
 
-if ! command -v node >/dev/null || ! command -v npm >/dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 20 ? 1 : 0)'; then
+if ! command -v node >/dev/null || ! command -v npm >/dev/null || ! node -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major>22 || major===22 && minor>=19 ? 0 : 1)'; then
   case "$(uname -m)" in
     arm64) arch=arm64 ;;
     x86_64)

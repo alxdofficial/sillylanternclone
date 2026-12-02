@@ -1,0 +1,235 @@
+.academic-board {
+  width: min(100%, 90rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+}
+.academic-board h2,
+.academic-board h3,
+.academic-board h4,
+.academic-board p {
+  margin: 0;
+}
+.academic-board h2 { font-size: 1.35rem; }
+.academic-board h3,
+.academic-board h4 { font-size: 1rem; }
+.academic-board p,
+.academic-board li,
+.academic-board strong,
+.academic-board h3,
+.academic-board button { overflow-wrap: anywhere; }
+.academic-board nav,
+.academic-actions {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.academic-board nav {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: .55rem;
+}
+.academic-board nav button[aria-pressed="true"],
+.academic-passage-list button[aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: inset 2px 0 var(--focus);
+  color: var(--text);
+}
+.academic-columns {
+  display: grid;
+  gap: clamp(1rem, 2vw, 2rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+.academic-column,
+.academic-stack,
+.academic-card,
+.academic-linked,
+.academic-form {
+  display: grid;
+  min-width: 0;
+  gap: .8rem;
+  align-content: start;
+}
+.academic-card,
+.academic-form {
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+}
+.academic-card header {
+  display: grid;
+  gap: .35rem;
+}
+.academic-card header > button {
+  justify-self: start;
+  text-align: start;
+  padding-inline: 0;
+  font-weight: 600;
+  min-height: 0;
+}
+.academic-card > button,
+.academic-linked > button,
+.academic-form > button {
+  justify-self: start;
+}
+.academic-card > .academic-form,
+.academic-linked > .academic-form {
+  border-inline: 0;
+  border-bottom: 0;
+  padding-inline: 0;
+}
+.academic-linked {
+  padding-block: .85rem;
+  border-top: 1px solid var(--border);
+  gap: .45rem;
+}
+.academic-meta,
+.academic-empty,
+.academic-status,
+.academic-block-note { color: var(--muted); }
+.academic-meta,
+.academic-flag,
+.academic-empty { font-size: .875rem; }
+.academic-flag,
+.academic-status[data-error] { color: var(--accent, var(--text)); }
+.academic-warrant { border-left: 1px solid var(--focus); padding-left: .65rem; }
+.academic-board label {
+  display: grid;
+  gap: .35rem;
+  color: var(--muted);
+  font-size: .875rem;
+}
+.academic-board textarea,
+.academic-board input,
+.academic-board select { width: 100%; min-width: 0; }
+.academic-board textarea { resize: vertical; }
+.academic-board summary { cursor: pointer; color: var(--muted); }
+.academic-board details[open] > summary { margin-bottom: .6rem; }
+.academic-board blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--focus);
+  padding: .7rem .9rem;
+  background: var(--rail);
+}
+.academic-passage-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(42dvh, 30rem);
+  overflow: auto;
+}
+.academic-passage-list button {
+  min-height: 42px;
+  padding: .6rem .75rem;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+.academic-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+.academic-diff > div {
+  padding: .7rem;
+  background: var(--rail);
+}
+.academic-diff pre,
+.academic-board .academic-source {
+  margin-block: .65rem 0;
+  font-size: .85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.academic-board .academic-source { max-height: 50dvh; overflow: auto; }
+@media (max-width: 750px) {
+  .academic-columns,
+  .academic-diff { grid-template-columns: minmax(0, 1fr); }
+}
+.academic-graph-scroll {
+  overflow: auto;
+  border: 1px solid var(--border);
+  max-height: min(60dvh, 40rem);
+}
+.academic-graph-scroll svg {
+  min-width: 530px;
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.academic-graph-edge { fill: none; stroke: var(--control-border); stroke-width: 1.4; }
+.academic-graph-edge.selected { stroke: var(--focus); }
+.academic-graph-arrow { fill: var(--control-border); }
+.academic-graph-node { cursor: pointer; outline: none; }
+.academic-graph-node rect { fill: var(--rail); stroke: var(--control-border); }
+.academic-graph-node:is(:hover, :focus-visible, [aria-pressed="true"]) rect { stroke: var(--focus); }
+.academic-graph-kind { fill: var(--text); font-size: 14px; font-weight: 600; }
+.academic-graph-text { fill: var(--muted); font-size: 12px; }
+
+.academic-audit-evidence {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  max-height: 17rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+}
+.academic-audit-evidence label {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+}
+.academic-audit-evidence input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.academic-back { display: none; }
+.academic-graph-node:focus-visible rect { stroke-width: 3px; }
+@media (max-width: 750px) {
+  .academic-claims[data-detail="true"] > :first-child,
+  .academic-claims[data-detail="false"] > :last-child { display: none; }
+  .academic-back { display: inline-flex; justify-self: start; }
+}
+
+.latex-document {
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+}
+.latex-document > summary { cursor: pointer; font-weight: 650; }
+.latex-document form { margin-top: 12px; }
+.latex-document textarea,
+.academic-board .latex-source {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .91rem;
+  line-height: 1.6;
+  tab-size: 2;
+}
+.academic-board pre.latex-source { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.latex-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; }
+.latex-actions input[type=file] { max-width: min(100%, 280px); }
+
+.paper-demo-figure { margin: 24px 0; }
+.paper-demo-figure img {
+  display: block;
+  width: 100%;
+  max-width: 540px;
+  margin-inline: auto;
+  height: auto;
+  background: #fff;
+  border-radius: 3px;
+}
+.paper-demo-figure figcaption {
+  margin-top: 8px;
+  font: 500 .83rem/1.4 system-ui,sans-serif;
+}
+
+.academic-board .mode-book :is(.latex-actions .text-button, .latex-preview-note, .mode-book-outline summary) {
+  color: var(--book-caption);
+}
+.latex-preview-note { font: 500 .8rem/1.4 system-ui,sans-serif; }
+.academic-section-links { display: grid; gap: 5px; }
+.academic-linked-label,.academic-links { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.academic-linked-label > span { color: var(--muted); }

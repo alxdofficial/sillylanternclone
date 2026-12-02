@@ -10,13 +10,13 @@ if [[ ! -d node_modules/@modelcontextprotocol/sdk ]]; then
 fi
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 20 ? 1 : 0)'; then
+if command -v node >/dev/null && node -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major>22 || major===22 && minor>=19 ? 0 : 1)'; then
   exec node mcp-server.mjs
 fi
 
 runtime="$HOME/Library/Application Support/Story Studio Runtime"
 for bundled in "$runtime"/node-*-darwin-*/bin/node(N); do
-  if "$bundled" -e 'process.exit(Number(process.versions.node.split(".")[0]) < 20 ? 1 : 0)'; then
+  if "$bundled" -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major>22 || major===22 && minor>=19 ? 0 : 1)'; then
     exec "$bundled" mcp-server.mjs
   fi
 done

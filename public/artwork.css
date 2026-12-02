@@ -149,3 +149,7 @@
   .artwork-view :is(button,select,input) { min-height: 44px; }
   .artwork-thumbnail[draggable="true"] { cursor: pointer; }
 }
+
+#workspaceArtwork[hidden] + #artworkJobStatus { display: none; }
+
+.manuscript-artwork > svg { display: block; width: 100%; height: auto; }

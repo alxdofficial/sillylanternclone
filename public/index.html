@@ -12,6 +12,12 @@
 <link rel="stylesheet" href="/artwork.css">
 <link rel="stylesheet" href="/time-machine.css">
 <link rel="stylesheet" href="/expanded-editor.css">
+<link rel="stylesheet" href="/writing-modes.css">
+<link rel="stylesheet" href="/visuals.css">
+<link rel="stylesheet" href="/restyler.css">
+<link rel="stylesheet" href="/academic.css">
+<link rel="stylesheet" href="/theatrical.css">
+<link rel="stylesheet" href="/reading-and-library.css">
 </head>
 <body>
 <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -27,13 +33,14 @@
 <div class="shell">
   <dialog class="sidebar" id="sidebar" aria-labelledby="storiesHeading">
     <header class="brand library-header">
-      <h2 id="storiesHeading">Your stories</h2>
+      <h2 id="storiesHeading">Projects</h2>
       <div class="library-header-actions">
         <button type="button" id="providerButton" class="icon" aria-haspopup="dialog" aria-label="Settings" title="Settings">
           <svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.5 2.4 1.7 1 2.3-.8 2 3.5-1.8 1.6v2l1.8 1.6-2 3.5-2.3-.8-1.7 1-.5 2.4h-4l-.5-2.4-1.7-1-2.3.8-2-3.5 1.8-1.6v-2L3.5 9.1l2-3.5 2.3.8 1.7-1z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
+        <button id="openReferenceLibrary" type="button" class="button subtle">Library</button>
         <button id="importButton" class="button subtle">Import library</button>
-        <button id="newProject" class="button primary">+ New story</button>
+        <button id="newProject" class="button primary">+ New project</button>
         <button id="closeMenu" class="icon" aria-label="Close stories"><svg class="tool-mark" aria-hidden="true"><use href="#icon-close"/></svg></button>
       </div>
     </header>
@@ -54,16 +61,17 @@
         </div>
       </div>
       <div class="studio-navigation">
-        <div class="story-tabs" role="tablist" aria-label="Story views">
-          <button type="button" id="writeTab" role="tab" aria-selected="true" aria-controls="writeView" aria-label="Write" title="Write and continue the manuscript"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15Z"/></svg></button>
-          <button type="button" id="bookTab" role="tab" aria-selected="false" aria-controls="bookView" aria-label="Book view" title="Read the story as a book" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1zm0 0v14"/></svg></button>
-          <button type="button" id="sceneBoardTab" role="tab" aria-selected="false" aria-controls="sceneBoardView" aria-label="Scene board" title="Organize scenes and chapters" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z"/></svg></button>
-          <button type="button" id="timeMachineTab" role="tab" aria-selected="false" aria-controls="timeMachineView" aria-label="Time Machine" title="Compare or restore any saved version" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1.5 8M12 7v5l3 2"/></svg></button>
-          <button type="button" id="graphTab" role="tab" aria-selected="false" aria-controls="graphView" aria-label="Graph" title="Explore the cast and relationships" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="m10.8 7.2-4.6 8.6m7-8.6 4.6 8.6M7.5 18h9"/></svg></button>
-          <button type="button" id="displayNamesTab" role="tab" aria-selected="false" aria-controls="displayNamesView" aria-label="Display names" title="Set alternate names for this story" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><circle cx="8" cy="10" r="1.5"/><path d="M5.5 15c0-2.5 5-2.5 5 0m3.5-5h4m-4 4h4"/></svg></button>
+        <div class="story-tabs" role="tablist" aria-label="Project views">
+          <button type="button" id="writeTab" role="tab" aria-selected="true" aria-controls="writeView" aria-label="Write" title="Write and continue the manuscript"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 11-11a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15Z"/></svg><span>Write</span></button>
+          <button type="button" id="bookTab" role="tab" aria-selected="false" aria-controls="bookView" aria-label="Book view" title="Read the story as a book" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1zm0 0v14"/></svg><span>Book</span></button>
+          <button type="button" id="sceneBoardTab" role="tab" aria-selected="false" aria-controls="sceneBoardView" aria-label="Scene board" title="Organize scenes and chapters" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v5H3zM14 15h7v5h-7z"/></svg><span>Scene board</span></button>
+          <button type="button" id="timeMachineTab" role="tab" aria-selected="false" aria-controls="timeMachineView" aria-label="Time Machine" title="Compare or restore any saved version" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1.5 8M12 7v5l3 2"/></svg><span>Time Machine</span></button>
+          <button type="button" id="graphTab" role="tab" aria-selected="false" aria-controls="graphView" aria-label="Graph" title="Explore the cast and relationships" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="m10.8 7.2-4.6 8.6m7-8.6 4.6 8.6M7.5 18h9"/></svg><span>Graph</span></button>
+          <button type="button" id="displayNamesTab" role="tab" aria-selected="false" aria-controls="displayNamesView" aria-label="Display names" title="Set alternate names for this story" tabindex="-1"><svg class="tool-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><circle cx="8" cy="10" r="1.5"/><path d="M5.5 15c0-2.5 5-2.5 5 0m3.5-5h4m-4 4h4"/></svg><span>Display names</span></button>
+          <button type="button" id="openVisualsTab" role="tab" aria-selected="false" aria-controls="visualsWorkspace" tabindex="-1"><span>Visuals</span></button>
         </div>
       </div>
-      <div class="studio-tools">
+      <div class="writing-utilities" aria-label="Writing workspace controls" role="group">
         <div class="story-heading-actions">
           <button type="button" class="text-button workspace-toggle" id="toggleStoryTurns" aria-controls="storyTurnSidebar" aria-expanded="false">Chapters</button>
           <button type="button" class="text-button workspace-toggle" id="toggleWritingTools" aria-controls="workspaceTools" aria-expanded="false">Writing tools</button>
@@ -78,18 +86,22 @@
               <button type="button" class="text-button" id="resetWorkspaceLayout">Reset layout</button>
             </div>
           </details>
-          <details class="story-actions" id="storyActions" hidden>
-            <summary class="icon" aria-label="Story options" title="Story options"><svg class="tool-mark" aria-hidden="true"><use href="#icon-more"/></svg></summary>
-            <div class="story-action-menu">
-              <button type="button" class="button subtle" id="compareStoryDrafts">Compare drafts</button>
-              <button type="button" class="button danger" id="deleteProject">Delete story</button>
-            </div>
-          </details>
         </div>
       </div>
+      <details class="story-actions" id="storyActions">
+        <summary class="icon" aria-label="Project options" title="Project options"><svg class="tool-mark" aria-hidden="true"><use href="#icon-more"/></svg></summary>
+        <div class="story-action-menu">
+          <button type="button" class="button subtle" id="projectReferenceLibrary">Open Library</button>
+          <button type="button" class="button subtle" id="compareStoryDrafts">Compare drafts</button>
+          <button type="button" class="button subtle" id="voiceProfile" hidden>Voice profile</button>
+          <button type="button" class="button danger" id="deleteProject">Delete project</button>
+        </div>
+      </details>
     </header>
     <div class="workspace">
       <div id="error" class="error" role="alert" hidden></div>
+      <section id="visualsWorkspace" class="mode-workspace" role="tabpanel" aria-labelledby="openVisualsTab" hidden></section>
+      <section id="modeWorkspace" class="mode-workspace" aria-label="Project workspace" hidden></section>
       <div class="story-layout" id="writeView" role="tabpanel" aria-labelledby="writeTab">
         <aside class="story-turn-sidebar" id="storyTurnSidebar" aria-labelledby="storyTurnsHeading">
           <div class="story-turn-heading">
@@ -136,7 +148,7 @@
         </section>
         <div class="composer-dock" id="composerDock">
         <div class="workspace-divider bottom-divider" data-workspace-divider="composer" role="separator" tabindex="0" aria-label="Resize composer" aria-orientation="horizontal" aria-controls="writingComposer" hidden></div>
-        <button type="button" class="text-button" id="toggleComposerModels" aria-expanded="false" aria-controls="routeModels" hidden>Mode and models <svg class="tool-mark" aria-hidden="true"><use href="#icon-chevron"/></svg></button>
+        <button type="button" class="text-button" id="toggleComposerModels" aria-expanded="false" aria-controls="routeModels" hidden><span>Mode and models</span> <svg class="tool-mark" aria-hidden="true"><use href="#icon-chevron"/></svg></button>
         <button type="button" class="icon composer-collapse" id="toggleComposer" aria-label="Hide composer" title="Hide composer" aria-expanded="true" aria-controls="writingComposer">
           <svg class="tool-mark composer-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10 4.8a9.3 9.3 0 0 1 2-.2c6 0 10 7.4 10 7.4a17 17 0 0 1-3.3 4.1M6 6.7A17.2 17.2 0 0 0 2 12s4 7.4 10 7.4a9.6 9.6 0 0 0 4.4-1.1M10 10a2.8 2.8 0 0 0 4 4"/></svg>
           <svg class="tool-mark composer-show" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
@@ -168,9 +180,20 @@
           <div class="manuscript-cursor-bar" id="manuscriptCursorBar" hidden>
             <button type="button" class="text-button" id="showManuscriptCursor"></button>
             <span id="manuscriptCursorContext"></span>
+            <label class="narrative-lens" hidden>Agent reads
+              <select id="narrativeCursorLens" title="Choose which part of the manuscript the Agent may consult for this request.">
+                <option value="before">Before cursor</option><option value="seam">Both sides of divider</option><option value="book">Whole book</option>
+              </select>
+            </label>
             <button type="button" class="text-button" id="clearManuscriptCursor">Return to end</button>
           </div>
+          <div class="manuscript-cursor-bar" id="modeComposerTarget" hidden>
+            <span id="modeComposerTargetLabel"></span>
+            <button type="button" class="text-button" id="jumpToModeComposerTarget" hidden>Jump to selection</button>
+            <button type="button" class="text-button" id="clearModeComposerTarget">Clear selection</button>
+          </div>
           <p id="composerEditStatus" class="route-hint" role="status" hidden></p>
+          <button type="button" class="text-button" id="reviewGeneratedProse" hidden>Review unsaved prose</button>
           <label id="instructionLabel" for="instruction" class="sr-only">What happens next?</label>
           <textarea id="instruction" rows="2" placeholder="Write the next beat or tell the narrator what happens…"></textarea>
           <label class="context-toggle" id="verifyComposerEditLabel" hidden><input id="verifyComposerEdit" type="checkbox"> I’ve verified this text is non-explicit</label>
@@ -226,6 +249,7 @@
           <button type="button" class="text-button" id="inspectSceneLore">Open Character &amp; lore</button>
         </section>
         <section id="workspaceArtwork" class="workspace-artwork" aria-labelledby="workspaceToolHeading" hidden></section>
+        <p id="artworkJobStatus" role="status" class="form-note" hidden></p>
         <section class="revision-view" id="revisionView" aria-labelledby="workspaceToolHeading" hidden>
           <details class="revision-help">
             <summary title="Explain the revision tools and controls">How to use Revision</summary>
@@ -363,13 +387,13 @@
         </aside>
         <div class="book-workspace">
         <div class="book-toolbar" id="bookToolbar" hidden>
-          <label for="bookChapter" class="sr-only">Go to chapter</label>
+          <label for="bookChapter" id="bookJumpLabel" class="sr-only">Go to chapter</label>
           <select id="bookChapter"></select>
           <button type="button" id="bookSpreadToggle" class="button" aria-pressed="false" hidden>Two pages</button>
           <div class="book-theme-picker" role="group" aria-label="Reading theme">
-            <button type="button" data-book-theme="dark" aria-pressed="false" aria-label="Dark" title="Dark — charcoal with white text">Aa</button>
-            <button type="button" data-book-theme="paper" aria-pressed="false" aria-label="Paper" title="Paper — off-white with black text">Aa</button>
-            <button type="button" data-book-theme="sepia" aria-pressed="true" aria-label="Sepia" title="Sepia — light brown with dark brown text">Aa</button>
+            <button type="button" data-book-theme="dark" aria-pressed="false" title="Dark reading theme">Dark</button>
+            <button type="button" data-book-theme="paper" aria-pressed="false" title="Paper reading theme">Paper</button>
+            <button type="button" data-book-theme="sepia" aria-pressed="true" title="Sepia reading theme">Sepia</button>
           </div>
           <button type="button" id="bookExportToggle" class="button" aria-controls="bookExport" aria-expanded="false">Export</button>
         </div>
@@ -496,7 +520,7 @@
     <section role="tabpanel" id="writingPanel" aria-labelledby="writingTab" hidden>
       <label>Story title<input name="title"></label>
       <label>Opening premise<textarea name="premise" rows="3"></textarea></label>
-      <label>Writing notes<textarea name="notes" rows="4"></textarea></label>
+      <label>Writing notes <span>Start a line with “From opening:” to make it available when writing at earlier cursor positions.</span><textarea name="notes" rows="4"></textarea></label>
     </section>
   </div>
   <footer class="dialog-actions settings-actions">
@@ -535,7 +559,7 @@
 <dialog id="agentRevisionReview" class="draft-comparison" aria-labelledby="agentRevisionTitle">
   <header class="dialog-top">
     <h2 id="agentRevisionTitle">Review Agent changes</h2>
-    <form method="dialog"><button type="submit" class="text-button">Close</button></form>
+    <form method="dialog"><button type="submit" class="text-button">Review later</button></form>
   </header>
   <div class="dialog-body">
     <div id="agentRevisionChanges"></div>
@@ -545,6 +569,88 @@
       <button type="button" class="button primary" id="applyAgentRevision">Apply changes</button>
     </div>
   </div>
+</dialog>
+  <dialog id="projectModeDialog" class="form-dialog mode-dialog" aria-labelledby="projectModeTitle">
+    <header class="dialog-top">
+      <h2 id="projectModeTitle">New project</h2>
+      <button type="button" id="closeProjectModes" class="icon" aria-label="Close new project"><svg class="tool-mark" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </header>
+    <div class="dialog-body">
+      <div class="project-mode-choices" role="group" aria-label="Writing mode">
+        <button type="button" class="button subtle" data-project-mode="narrative"><strong>Narrative</strong><small>Fiction, scenes, and character arcs</small></button>
+        <button type="button" class="button subtle" data-project-mode="academic"><strong>Academic</strong><small>Papers, arguments, and evidence</small></button>
+        <button type="button" class="button subtle" data-project-mode="theatrical"><strong>Theatrical</strong><small>Screenplays, stage plays, and cues</small></button>
+      </div>
+      <form id="modeProjectForm" hidden>
+        <label>Project title<input name="title" maxlength="160" required></label>
+        <label id="modeMedium">Script format<select name="medium"><option value="screenplay">Screenplay</option><option value="stage">Stage play</option></select></label>
+        <button class="button primary">Create project</button>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="referenceLibrary" class="form-dialog reference-library" aria-labelledby="referenceLibraryTitle">
+    <header class="dialog-top"><h2 id="referenceLibraryTitle">Library</h2>
+      <button type="button" class="icon" data-close-reference aria-label="Close Library"><svg class="tool-mark" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </header>
+    <div class="dialog-body">
+      <div class="reference-filters">
+        <label>Search by purpose or venue<input type="search" maxlength="160" placeholder="For example, qualify a result"></label>
+        <details class="reference-refinements" open>
+          <summary>Filter templates</summary>
+          <div class="reference-facets">
+            <label>Writing mode<select><option value="">All modes</option><option value="narrative">Narrative</option><option value="academic">Academic</option><option value="theatrical">Theatrical</option></select></label>
+          </div>
+        </details>
+      </div>
+      <div data-reference-results></div>
+    </div>
+  </dialog>
+  <dialog id="skeletonDialog" class="form-dialog" aria-labelledby="skeletonDialogTitle">
+    <header class="dialog-top"><h2 id="skeletonDialogTitle">Save Template</h2></header>
+    <form class="dialog-body" id="skeletonForm">
+      <p class="form-note">Add an example and explain what it demonstrates. The card includes a snapshot of this graph.</p>
+      <p id="skeletonError" role="alert" hidden></p>
+      <label>Card title<input name="title" maxlength="160" required></label>
+      <label>What it demonstrates<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
+      <label>Example writing<textarea name="excerpt" maxlength="6000" rows="5" required></textarea></label>
+      <label>Venue or course<input name="venue" maxlength="160"></label>
+      <label>Education or grade level<input name="level" maxlength="160" placeholder="For example, PhD or Grade 10"></label>
+      <label>Acceptance status<select name="status"><option>Unsubmitted</option><option>Submitted</option><option>Accepted</option><option>Published</option><option>Classroom</option></select></label>
+      <label>Acceptance date<input type="date" name="acceptedAt"></label>
+      <label>Source or citation<input name="source" maxlength="300"></label>
+      <div class="form-actions"><button type="button" class="button subtle" id="cancelSkeleton">Cancel</button><button class="button primary">Save Template</button></div>
+    </form>
+  </dialog>
+<dialog id="placeVisualDialog" class="form-dialog" aria-labelledby="placeVisualTitle">
+  <form method="dialog">
+    <header class="dialog-top"><h2 id="placeVisualTitle">Place visual</h2></header>
+    <div class="dialog-body">
+      <label>Place after scene<select id="placeVisualScene"></select></label>
+      <div class="form-actions"><button value="cancel" class="button subtle">Cancel</button>
+        <button value="save" class="button primary">Save placement</button></div>
+    </div>
+  </form>
+</dialog>
+<dialog id="writingModelDialog" class="form-dialog" aria-labelledby="writingModelDialogTitle">
+  <form method="dialog">
+    <header class="dialog-top"><h2 id="writingModelDialogTitle">Choose a model</h2></header>
+    <div class="dialog-body">
+      <p id="writingModelScope" class="form-note"></p>
+      <label>Model<select id="writingProposalModel" required></select></label>
+      <div class="form-actions"><button value="cancel" class="button subtle" formnovalidate>Cancel</button>
+        <button value="approve" class="button primary">Send selected context</button></div>
+    </div>
+  </form>
+</dialog>
+<dialog id="viewpointDialog" class="form-dialog" aria-labelledby="viewpointTitle">
+  <header class="dialog-top"><h2 id="viewpointTitle">Check viewpoint</h2>
+    <button type="button" id="closeViewpoint" class="icon" aria-label="Close viewpoint review">×</button></header>
+  <form id="viewpointForm" class="dialog-body">
+    <label>Viewpoint character<input name="viewpoint" maxlength="160" required></label>
+    <button class="button primary">Review scene</button>
+    <p id="viewpointStatus" role="status" class="form-note"></p>
+    <div id="viewpointResults"></div>
+  </form>
 </dialog>
 <dialog id="confirmDanger" class="form-dialog" aria-labelledby="dangerTitle" aria-describedby="dangerDetail">
   <form method="dialog">
@@ -580,6 +686,25 @@
       <label class="context-toggle"><input id="excludeTurn" type="checkbox"> Exclude this turn’s text from all AI prompts</label>
     </div>
     <footer class="dialog-actions"><button type="button" class="button subtle" id="cancelEdit">Cancel</button><button class="button primary">Save turn</button></footer>
+  </form>
+</dialog>
+<dialog id="generatedProseReview" class="form-dialog" aria-labelledby="generatedProseHeading" aria-describedby="generatedProseStatus">
+  <form method="dialog">
+    <header class="dialog-top"><h2 id="generatedProseHeading">Unsaved prose</h2>
+      <button type="submit" class="icon" aria-label="Close"><svg class="tool-mark" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </header>
+    <div class="dialog-body">
+      <p id="generatedProseStatus" class="form-note"></p>
+      <label>Generated draft<textarea id="generatedProseText" rows="10" readonly></textarea></label>
+      <details><summary>Author direction</summary>
+        <textarea id="generatedProseDirection" aria-label="Original author direction" rows="3" readonly></textarea>
+      </details>
+      <p id="generatedProseCopyStatus" class="form-note" role="status"></p>
+    </div>
+    <footer class="dialog-actions">
+      <button class="button subtle" id="discardGeneratedProse" type="button">Discard draft</button>
+      <button class="button primary" id="copyGeneratedProse" type="button">Copy draft</button>
+    </footer>
   </form>
 </dialog>
 <dialog id="providerDialog" class="form-dialog" aria-labelledby="providerHeading">

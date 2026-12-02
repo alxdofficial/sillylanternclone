@@ -32,13 +32,13 @@ const inspectSchema = z.strictObject({turn:turn.optional(),offset:z.int().nonneg
 const failure = text => diagnosticError('MANUSCRIPT_EDIT_INVALID',text);
 const projected = (text,limit) => text.slice(0,limit).replace(/[\uD800-\uDBFF]$/u,'');
 
-export function manuscriptReader(project,reads) {
+export function manuscriptReader(project,reads,visibleTurns) {
   let scenes;
   return agentTool('inspect_manuscript',
     'List up to 20 scenes in reading order with stable turns; follow nextOffset. To read one eligible scene, supply its turn and optional character offset. Read the exact target before revising it. Withheld text is unavailable.',
     inspectSchema,({turn,offset = 0})=>{
       reads.used = true;
-      scenes ??= sceneIndex(project);
+      scenes ??= sceneIndex(project).filter(scene=>!visibleTurns || visibleTurns.has(scene.turn));
       if (turn) {
         const scene = scenes.find(item=>item.turn === turn);
         if (!scene?.eligible) return {error:'This scene is unavailable to the agent. Ask the writer for clarification when needed.'};
@@ -49,7 +49,7 @@ export function manuscriptReader(project,reads) {
           read.pages.set(offset,text);
           reads.scenes.set(turn,read);
         }
-        return {turn,chapter:scene.chapter,scene:scene.number,text,...(nextOffset < scene.text.length ? {nextOffset} : {})};
+        return {turn,chapter:scene.chapter,scene:scene.number,revision:scene.fingerprint,start:offset,end:nextOffset,text,...(nextOffset < scene.text.length ? {nextOffset} : {})};
       }
       return {
         scenes:scenes.slice(offset,offset+20).map(scene=>({turn:scene.turn,chapter:scene.chapter,scene:scene.number,

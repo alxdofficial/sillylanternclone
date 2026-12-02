@@ -59,6 +59,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
   let width = 0;
   let height = 0;
   let writing = true;
+  let narrative = true;
   let overlay;
   let active;
   let returnTool;
@@ -69,7 +70,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
   let writingScroll;
   const transcript = get('messages');
   const split = () => Boolean(active) && width >= 940;
-  const compactOutline = () => width < 760;
+  const compactOutline = () => width < 940;
   const compactCatalogue = () => width < 1130;
   const short = () => height > 0 && height < 540;
   const compactComposer = () => short() || width > 0 && width <= 520;
@@ -116,14 +117,14 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
     const mainVisible = !active || hasSplit;
     const outlineOverlay = overlay === 'outline';
     const outlineVisible = outlineOverlay || !active && !compactOutline() && preferences.showOutline;
-    const toolsVisible = Boolean(active) || (compactCatalogue() ? overlay === 'tools' : preferences.showTools);
+    const toolsVisible = narrative && (Boolean(active) || (compactCatalogue() ? overlay === 'tools' : preferences.showTools));
     const proseOnly = toolsVisible || Boolean(returnTool);
     const wasProseOnly = workspace.hasAttribute('data-prose-only');
     if (proseOnly && !wasProseOnly) {
       writingScroll = {top:transcript.scrollTop, atEnd:transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight < 32};
     }
     workspace.toggleAttribute('data-prose-only',proseOnly);
-    panel.setAttribute('aria-label',proseOnly ? 'Manuscript prose' : 'Story conversation');
+    panel.setAttribute('aria-label',narrative ? (proseOnly ? 'Manuscript prose' : 'Story conversation') : 'Draft and Agent conversation');
     const flowOpen = short() ? Boolean(flowOverride) : preferences.showFlow;
     const showComposer = preferences.showComposer || composerEditing;
     const shortMode = short();
@@ -133,7 +134,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
       : [outlineVisible && !outlineOverlay ? 'outline' : '', toolsVisible && !compactCatalogue() ? 'tools' : ''].filter(Boolean).join('-') || 'manuscript';
     workspace.toggleAttribute('data-short', shortMode);
     workspace.toggleAttribute('data-compact-composer', compactControls);
-    workspace.toggleAttribute('data-models-open', compactControls && modelsOpen);
+    workspace.toggleAttribute('data-models-open', modelsOpen);
     workspace.toggleAttribute('data-flow-open', flowOpen);
     workspace.toggleAttribute('data-flow-expanded', size('flow') >= 110);
     workspace.toggleAttribute('data-outline-overlay', outlineOverlay);
@@ -161,10 +162,10 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
     composerToggle.title = showComposer ? 'Hide composer' : 'Show composer';
     composerToggle.setAttribute('aria-label', composerToggle.title);
     composerToggle.disabled = composerEditing;
-    modelToggle.hidden = !showComposer || !compactControls || routeModels.hidden;
+    modelToggle.hidden = !showComposer || routeModels.hidden;
     modelToggle.setAttribute('aria-expanded', String(!modelToggle.hidden && modelsOpen));
     outlineToggle.hidden = !writing;
-    toolsToggle.hidden = !writing;
+    toolsToggle.hidden = !writing || !narrative;
     controls.hidden = !writing;
     outlineToggle.setAttribute('aria-expanded', String(outlineVisible));
     toolsToggle.setAttribute('aria-expanded', String(toolsVisible));
@@ -188,7 +189,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
         outline: outlineVisible && !outlineOverlay,
         tools: hasSplit || !active && toolsVisible && !compactCatalogue(),
         composer: showComposer && mainVisible && height > 0,
-        flow: !flowBody.hidden && mainVisible
+        flow: narrative && !flowBody.hidden && mainVisible
       })[id];
       if (divider.hidden && document.activeElement === divider) {
         ({ outline: outlineToggle, tools: toolsToggle, composer: composerToggle, flow: flowToggle })[id].focus();
@@ -325,7 +326,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
     if (overlay) {
       event.preventDefault();
       dismissOverlay();
-    } else if (modelsOpen && compactComposer() && event.target.closest('#composerDock')) {
+    } else if (modelsOpen && event.target.closest('#composerDock')) {
       event.preventDefault();
       modelsOpen = false;
       update();
@@ -339,7 +340,7 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
   });
   document.addEventListener('pointerdown', event => {
     if (controls.open && !controls.contains(event.target)) controls.open = false;
-    if (compactComposer() && modelsOpen && !routeModels.contains(event.target) &&
+    if (modelsOpen && !routeModels.contains(event.target) &&
         !modelToggle.contains(event.target) && !event.target.closest?.('.picker-list')) {
       modelsOpen = false;
       update();
@@ -457,7 +458,15 @@ export function createWorkspace({ onToolChange, onComposerChange, onProseModeCha
       modelsOpen = true;
       setPreferences({ showComposer: true });
     },
-    setWritingView(isWriting) { writing = isWriting; overlay = undefined; update(); },
+    setWritingView(isWriting, isNarrative = true) {
+      const modeChanged = narrative !== isNarrative;
+      if (writing === isWriting && !modeChanged) return;
+      writing = isWriting;
+      narrative = isNarrative;
+      if (modeChanged) active = returnTool = undefined;
+      overlay = undefined;
+      update();
+    },
     syncFlow() { update(); },
     renderCatalogue(previews) {
       for (const button of toolButtons) {

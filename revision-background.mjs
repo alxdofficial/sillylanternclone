@@ -1,3 +1,4 @@
+import { isNarrativeProject } from './public/project-mode.js';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -33,7 +34,7 @@ export function createBackgroundAnalysis({dataDir,readLibrary,libraryVersion,has
   }
 
   async function projectById(id) {
-    return (await library()).projects.find(project=>project.id === id);
+    return (await library()).projects.find(project=>isNarrativeProject(project) && project.id === id);
   }
   const ready = readFile(path,'utf8').then(text=>{
     const saved = JSON.parse(text);
@@ -67,7 +68,7 @@ export function createBackgroundAnalysis({dataDir,readLibrary,libraryVersion,has
 
   async function configure(project,{enabled,model,retry = false}) {
     await ready;
-    if (project.id === starterStoryId) return;
+    if (!isNarrativeProject(project) || project.id === starterStoryId) return;
     const record = records.get(project.id);
     // Initial browser enrollment preserves the stored on/off choice across tabs.
     const next = enabled ?? record?.enabled ?? true;
@@ -268,7 +269,7 @@ export function createBackgroundAnalysis({dataDir,readLibrary,libraryVersion,has
     try {
       const candidates = [...records];
       const {projects} = await library();
-      const byId = new Map(projects.map(project=>[project.id,project]));
+      const byId = new Map(projects.filter(isNarrativeProject).map(project=>[project.id,project]));
       let removed = false;
       for (const [id,record] of candidates) {
         if (!byId.has(id) && records.get(id) === record) { records.delete(id); removed = true; }

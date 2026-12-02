@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { continuityMessages,inspectContinuity,runContinuity,runStoryEdit } from '../continuity.mjs';
 import { applyStoryEdits } from '../story-edits.mjs';
+import { editorContext } from '../public/agent-context.js';
 import { storyAtTurn } from '../public/graph-history.js';
 import { nextTurnNumber, recentTokenCap, recentTurns, storyEditContext } from '../public/prompt.js';
 
@@ -235,6 +236,37 @@ test('brainstorming records a conversation without changing manuscript or story 
   assert.deepEqual(saved,before);
   assert.equal(agentHistory[0].request,instruction);
   assert.equal(agentHistory[0].message,message);
+});
+
+test('canceling a Narrative request discards a late final action',async()=>{
+  const project = structuredClone(story);
+  const before = structuredClone(project);
+  const controller = new AbortController();
+  const reason = new Error('Writer canceled');
+  await assert.rejects(runStoryEdit(project,'Add a bell.',async()=>{
+    controller.abort(reason);
+    return assistant(call('edit_story_state',{changes:[{kind:'world',action:'append',text:'A bell.'}],message:'Added.'},'late'));
+  },undefined,undefined,undefined,controller.signal),reason);
+  assert.deepEqual(project,before);
+});
+
+test('Narrative Agent trims old exchanges to make room for its actual tool schemas',async()=>{
+  const model = 'z-ai/glm-5.3-flash';
+  const manuscript = Array.from({length:67},(_,index)=>({role:'assistant',turnNumber:index+1,standalone:true,
+    content:`Scene ${index+1}: `.padEnd(10000,'x')}));
+  const project = {messages:structuredClone(manuscript)};
+  const instruction = 'Brainstorm a new ending.';
+  const preview = editorContext(project,instruction,model);
+  assert.equal(preview.problem,'');
+  assert.equal(preview.omitted,0);
+  const reply = await runStoryEdit(project,instruction,async outbound=>{
+    assert.ok(outbound.length<preview.messages.length);
+    assert.equal(outbound.at(-2).content,manuscript.at(-1).content);
+    assert.match(outbound.at(-1).content,/Brainstorm a new ending/);
+    return assistant(call('edit_story_state',{changes:[],message:'Consider a quieter ending.'},'final'));
+  },model);
+  assert.deepEqual(reply,{count:0,message:'Consider a quieter ending.'});
+  assert.deepEqual(project.messages,manuscript);
 });
 
 test('metadata reads omit unknown stored fields and flag clipped state', () => {

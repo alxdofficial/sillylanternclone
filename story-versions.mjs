@@ -1,3 +1,4 @@
+import { isModeRecord } from './public/project-mode.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -34,7 +35,7 @@ function keyForStory(storyId) {
 }
 
 function encodeProject(project) {
-  if (!recordObject(project) || typeof project.title !== 'string' || !Array.isArray(project.messages)) {
+  if (!recordObject(project) || typeof project.title !== 'string' || !(Array.isArray(project.messages) || isModeRecord(project))) {
     throw fail(400,'STORY_VERSION_INVALID_SNAPSHOT','Choose a complete story to save a version.');
   }
   // Story versions retain unknown story fields and array order. A different object-key order alone is not an edit.
@@ -101,7 +102,7 @@ export function createStoryVersions(dataDir) {
       const contents = await gunzipAsync(compressed,{maxOutputLength:libraryByteLimit});
       if (hash(contents) !== digest) throw corrupt();
       const story = JSON.parse(contents.toString('utf8'));
-      if (!recordObject(story) || story.id !== storyId || !Array.isArray(story.messages)) throw corrupt();
+      if (!recordObject(story) || story.id !== storyId || !(Array.isArray(story.messages) || isModeRecord(story))) throw corrupt();
       return {story,compressed};
     } catch {
       throw corrupt();

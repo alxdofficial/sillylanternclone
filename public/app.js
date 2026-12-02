@@ -1,3 +1,11 @@
+import { mountVisuals, visualSvg, visualFingerprint, visualSource } from './visuals.js';
+import { createRestyler } from './restyler.js';
+import { createModeProject, isNarrativeProject, projectMode, projectModes } from './project-mode.js';
+import { isModeDemo, modeDemos, openModeDemo } from './project-demos.js';
+import { latexEnvelope, latexReferenceChanges } from './academic-latex.js';
+import { academicBookEntries, academicReplacement, mountAcademic } from './academic.js';
+import { createTheatricalPayload, mountTheatrical } from './theatrical.js';
+import { mountReferenceLibrary, validReferenceSkeletons } from './reference-library.js';
 import { normalizeLibrary } from './library-normalize.js';
 import { createWorkspace } from './workspace.js';
 import { activeStoryFlow, storyFlowTurn, validStoryFlowOptions } from './story-flow.js';
@@ -62,6 +70,7 @@ function setSession(key, value) {
 const modeKey = id => 'story-author-mode:' + id;
 const authorMode = project => {
   const mode = getSession(modeKey(project.id));
+  if (!isNarrativeProject(project)) return mode === 'manual' ? 'manual' : 'agent';
   return mode === 'agent' || mode === 'manual' ? mode : 'story';
 };
 const modelKey = (id, mode = 'story') => (mode === 'agent' ? 'story-agent-model:' : 'story-model:') + id;
@@ -96,7 +105,7 @@ const pendingComposerEdits = new Map();
 let composerEdit;
 const id = () => globalThis.crypto?.randomUUID?.() || `story-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const normalize = data => normalizeLibrary(data,id);
-const current = () => state.projects.find(p => p.id === state.activeId);
+const current = () => state?.projects.find(p => p.id === state.activeId);
 function status(text) {
   $('#saveStatus').textContent = text === 'Saved locally' && current().id === starterStoryId
     ? 'Demo · resets on reload' : text;
@@ -331,20 +340,31 @@ $('#displayNamesForm').onsubmit = event => {
 function render() {
   const project = current();
   if (!project) return;
-  composerEdit = pendingComposerEdits.get(project.id);
+  const narrative = isNarrativeProject(project);
+  composerEdit = narrative ? pendingComposerEdits.get(project.id) : undefined;
   $('#instruction').value = composerEdit?.draft ?? (getSession(draftKey(project.id,authorMode(project))) || '');
-  syncRoute();
+  if (narrative) syncRoute();
   $('#storyTitle').textContent = project.title;
-  $('#storyActions').hidden = project.id === starterStoryId;
+  $('#deleteProject').hidden = project.id === starterStoryId;
+  $('#compareStoryDrafts').hidden = !narrative || project.id === starterStoryId;
+  $('#voiceProfile').hidden = !narrative || project.id === starterStoryId;
   document.title = project.title + ' · Story Studio';
   const list = $('#projectList');
   list.replaceChildren();
-  const demo = state.projects.find(story=>story.id === starterStoryId);
-  const openStory = async story => {
+  async function openStory(story) {
     if (story.id !== current().id && settingsDraftChanged()) {
       $('#sidebar').close();
       showStoryView('graph');
       if (!await confirmGraphNavigation()) return;
+    }
+    // Opening a bundled example for the first time creates an editable copy.
+    if (!state.projects.some(item=>item.id === story.id)) {
+      if (withoutStarter(state).projects.length >= maxLibraryStories) {
+        alert('Your library has reached its project limit.');
+        return;
+      }
+      story = openModeDemo(story.id);
+      state.projects.push(story);
     }
     state.activeId = story.id;
     const url = new URL(location.href);
@@ -354,35 +374,47 @@ function render() {
     error();
     render();
     $('#sidebar').close();
-  };
-  if (demo) {
-    const feature = el('section','library-feature');
-    const cover = el('div','library-cover');
-    cover.setAttribute('aria-hidden','true');
-    cover.append(el('span','','Story Studio'),el('strong','',demo.title),el('span','','Bellwether Harbor'));
-    const summary = el('div','library-demo-summary');
-    const open = el('button','button primary','Open demo');
-    open.onclick = () => openStory(demo);
-    summary.append(el('h3','',demo.title),
-      el('p','','A held ferry, an unreliable beacon, and an altered harbor log.'),
-      el('p','library-counts',`${demo.cast.length} characters · ${demo.messages.length} turns`),open);
-    feature.append(cover,summary,el('p','library-demo-note','Explore the chapters, graph, and saved Revision examples. The demo resets when you reload.'));
-    list.append(feature);
   }
-  const yours = el('section','library-collection');
-  yours.append(el('h3','','Your own stories'));
-  for (const story of state.projects.filter(story=>story.id !== starterStoryId)) {
-    const button = el('button','project-item' + (story.id === project.id ? ' active' : ''));
-    button.title = story.title;
-    const chapters = manuscriptChapters(story).length;
-    button.append(el('span','project-title',story.title),
-      el('span','library-counts',`${chapters} ${chapters === 1 ? 'chapter' : 'chapters'} · ${story.messages.length} ${story.messages.length === 1 ? 'turn' : 'turns'}`));
-    if (story.id === project.id) button.setAttribute('aria-current', 'true');
-    button.onclick = () => openStory(story);
-    yours.append(button);
+
+  function shelf(label,stories,demo = false) {
+    const section = el('section','library-collection');
+    section.append(el('h3','',label));
+    if (!stories.length) {
+      section.append(el('p','form-note','Choose a writing mode to start a project.'));
+      return section;
+    }
+    const grid = el('div','library-shelf');
+    for (const story of stories) {
+      const mode = projectMode(story);
+      const selected = story.id === project.id;
+      const button = el('button','project-item' + (selected ? ' active' : ''));
+      button.type = 'button';
+      button.title = story.title;
+      button.dataset.mode = mode;
+      const cover = el('span','project-cover');
+      if (demo) cover.append(el('span','project-demo-label','Demo'));
+      cover.append(el('span','project-title',story.title));
+      const detail = mode === 'theatrical' && story.payload.medium === 'stage'
+        ? 'Stage play' : projectModes[mode] || 'Newer project format';
+      button.append(cover,el('span','library-counts',detail));
+      if (selected) button.setAttribute('aria-current','true');
+      button.onclick = () => openStory(story);
+      grid.append(button);
+    }
+    section.append(grid);
+    return section;
   }
-  if (yours.childElementCount === 1) yours.append(el('p','form-note','Start with a premise or import a manuscript from New story.'));
-  list.append(yours);
+
+  const starter = state.projects.find(story=>story.id === starterStoryId);
+  const demos = modeDemos.map(demo=>state.projects.find(story=>story.id === demo.id)
+    || {...demo,schemaVersion:1});
+  if (starter) demos.unshift(starter);
+  list.append(
+    shelf('Your projects',state.projects.filter(story=>story.id !== starterStoryId && !isModeDemo(story.id))),
+    shelf('Demos',demos,true)
+  );
+  renderModeWorkspace(project);
+  if (!narrative) return;
   if (storyView === 'graph' && !settingsDraftChanged()) loadSettings();
   renderMessages();
   void syncBackgroundReview();
@@ -677,9 +709,9 @@ function selectStoryTurn(turn) {
 
 function showLatestStoryTurn() {
   const box = $('#messages');
-  selectStoryTurn();
+  if (isNarrativeProject(current())) selectStoryTurn();
   box.scrollTop = box.scrollHeight;
-  $('#storyTurns').scrollTop = $('#storyTurns').scrollHeight;
+  if (isNarrativeProject(current())) $('#storyTurns').scrollTop = $('#storyTurns').scrollHeight;
 }
 $('#latestStoryTurn').onclick = () => {
   workspaceTools.dismissOutline();
@@ -772,6 +804,16 @@ const spreadPositions = new Map();
 const storyViews = [['write','writeTab','writeView'],['book','bookTab','bookView'],
   ['board','sceneBoardTab','sceneBoardView'],['history','timeMachineTab','timeMachineView'],
   ['graph','graphTab','graphView'],['names','displayNamesTab','displayNamesView']];
+const selectedViews = new Map();
+const availableStoryViews = project => projectMode(project) === 'unsupported' ? []
+  : isNarrativeProject(project) ? storyViews : storyViews.filter(([view])=>view !== 'names');
+function updateViewUrl(view) {
+  const url = new URL(location.href);
+  url.searchParams.set('view',view);
+  if (view === 'visuals') url.searchParams.set('returnView',storyView);
+  else url.searchParams.delete('returnView');
+  history.replaceState(null,'',url);
+}
 const versionUrl = storyId=>'/api/story-versions?story=' + encodeURIComponent(storyId);
 const timeMachine = createTimeMachine({
   root:$('#timeMachineView'),getStory:current,
@@ -871,28 +913,35 @@ async function reviewTransition(turn) {
 }
 $('#transitionReview').addEventListener('close',()=>transitionRequest?.abort());
 
-function reviewAgentRevision(project,proposal) {
+function showAgentRevision(previews,{apply:applyProposal,discard:discardProposal,draftLabels = ['Current prose','Proposed prose'],notice}) {
   const dialog = $('#agentRevisionReview');
   const changes = $('#agentRevisionChanges'), status = $('#agentRevisionStatus');
   const apply = $('#applyAgentRevision'), discard = $('#discardAgentRevision');
   changes.replaceChildren();
+  if (notice) changes.append(notice);
   status.hidden = true;
   apply.disabled = discard.disabled = false;
-  for (const item of proposal.previews) {
+  for (const item of previews) {
     const section = el('section','agent-revision-change');
     section.append(el('h3','',item.title));
     if (item.detail) section.append(el('p','form-note',item.detail));
     if (item.before !== undefined || item.after !== undefined) {
       const diff = el('div','history-diff');
       const titles = el('div','history-diff-titles');
-      titles.append(el('h3','','Current prose'),el('h3','','Proposed prose'));
+      titles.append(...draftLabels.map(label=>el('h3','',label)));
       diff.append(titles);
-      appendProseDiff(diff,item.before || '',item.after || '');
+      appendProseDiff(diff,item.before || '',item.after || '',{raw:item.raw});
       section.append(diff);
     }
     changes.append(section);
   }
-  async function decide(decision) {
+  apply.onclick = ()=>void applyProposal(dialog,status,apply,discard);
+  discard.onclick = ()=>void discardProposal(dialog,status,apply,discard);
+  if (!dialog.open) dialog.showModal();
+}
+
+function reviewAgentRevision(project,proposal) {
+  async function decide(decision,dialog,status,apply,discard) {
     if (current()?.id !== project.id || busy || composerEdit) {
       status.textContent = 'Finish the current edit before deciding on this proposal.';
       status.hidden = false;
@@ -926,9 +975,10 @@ function reviewAgentRevision(project,proposal) {
       apply.disabled = discard.disabled = false;
     }
   }
-  apply.onclick = ()=>void decide('apply');
-  discard.onclick = ()=>void decide('dismiss');
-  if (!dialog.open) dialog.showModal();
+  showAgentRevision(proposal.previews,{
+    apply:(...args)=>decide('apply',...args),
+    discard:(...args)=>decide('dismiss',...args)
+  });
 }
 
 const backgroundReviews = new Map();
@@ -948,7 +998,7 @@ const artworkView = createArtworkView({
     const storyId = current().id;
     await save();
     if (dirty || current().id !== storyId) throw Error('Save the current story before generating artwork.');
-    const entries = await api('/api/artwork',{method:'POST',headers:artHeaders,body:JSON.stringify({...input,storyId,revision})});
+    const entries = await api('/api/artwork',{method:'POST',headers:artHeaders,body:JSON.stringify({...input,storyId,revision,requestId:id()})});
     if (artworkRequest?.storyId === storyId) artworkRequest = undefined;
     acceptArtwork(storyId,entries);
     return entries;
@@ -966,14 +1016,30 @@ function acceptArtwork(storyId,entries) {
   if (storyView === 'write') renderPlacedArtwork();
 }
 
+function showArtworkJob(job) {
+  const status = $('#artworkJobStatus');
+  status.hidden = !job || !['running','interrupted'].includes(job.status);
+  status.textContent = job?.status === 'running' ? `Generating visuals · ${job.saved} saved`
+    : job?.status === 'interrupted' ? `The last visual job stopped after saving ${job.saved} images. Check the gallery and provider usage before retrying.` : '';
+}
+
+function isSavedProject(project) {
+  return project.id === starterStoryId || baseLibrary?.projects.some(item=>item.id === project.id);
+}
 async function refreshArtwork() {
-  if (!state) return;
-  const storyId = current().id;
+  const project = current();
+  if (!isNarrativeProject(project) || !isSavedProject(project)) return;
+  const storyId = project.id;
   if (artworkRequest?.storyId === storyId) return;
   const pending = {storyId};
   artworkRequest = pending;
   try {
-    const entries = await api('/api/artwork?story=' + encodeURIComponent(storyId));
+    const encoded = encodeURIComponent(storyId);
+    const entries = await api('/api/artwork?story=' + encoded);
+    if (workspaceTools.activeTool === 'artwork' && current()?.id === storyId) {
+      const job = await api('/api/artwork/jobs?story=' + encoded).catch(()=>null);
+      showArtworkJob(job);
+    }
     if (artworkRequest === pending) acceptArtwork(storyId,entries);
   } catch {
     // The manuscript can be read even when the artwork shelf is temporarily unavailable.
@@ -998,16 +1064,31 @@ function artworkFor(project) {
     entries.push(entry);
     placed.set(entry.placedTurn,entries);
   }
+  const eligibleTurns = new Set(manuscriptChapters(project).flat().map(scene=>scene.turn));
+  const sourceHashes = new Map();
+  for (const visual of project.visuals || []) {
+    if (visual.kind !== 'story-timeline' || !eligibleTurns.has(visual.placedTurn)) continue;
+    if (!sourceHashes.has(visual.kind)) sourceHashes.set(visual.kind,visualFingerprint(visualSource(project,visual.kind)));
+    const entries = placed.get(visual.placedTurn) || [];
+    entries.push({visual,label:visual.title,stale:visual.sourceHash !== sourceHashes.get(visual.kind)});
+    placed.set(visual.placedTurn,entries);
+  }
   return placed;
 }
 
 function artworkFigure(entry) {
   const figure = el('figure','manuscript-artwork');
-  const image = el('img');
-  image.src = entry.url;
-  image.alt = entry.label;
-  image.loading = 'lazy';
-  image.addEventListener('load',()=>{ if (storyView === 'book') updateBookSpread(); },{once:true});
+  let image;
+  if (entry.visual) {
+    const svg = new DOMParser().parseFromString(visualSvg(entry.visual),'image/svg+xml').documentElement;
+    image = document.importNode(svg,true);
+  } else {
+    image = el('img');
+    image.src = entry.url;
+    image.alt = entry.label;
+    image.loading = 'lazy';
+    image.addEventListener('load',()=>{ if (storyView === 'book') updateBookSpread(); },{once:true});
+  }
   const caption = el('figcaption','',entry.label);
   if (entry.stale) caption.append(el('span','manuscript-artwork-stale','Source changed'));
   figure.append(image,caption);
@@ -1083,18 +1164,31 @@ const revisionViews = createRevisionViews({
       body:JSON.stringify({...payload,revision,model})});
   }
 });
+const restyler = createRestyler({
+  getProject:()=>state && current(),getRevision:()=>revision,save,api,
+  getModel:project=>writingModel(project,'agent'),syncProject:mergeServerLibrary
+});
+$('#voiceProfile').onclick = ()=>{
+  storyActions.open = false;
+  restyler.profile();
+};
 const passageSelection = createPassageSelection({
-  transcript:$('#messages'),getStory:()=>state && storyView === 'write' ? current() : undefined,
+  transcript:$('#messages'),getStory:()=>storyView === 'write' && isNarrativeProject(current()) ? current() : undefined,
   getActions(ref) {
     const actions = revisionViews.selectionActions(ref);
     const project = current();
-    if (project.id === starterStoryId) return actions;
     const scene = sceneIndex(project).find(item=>item.turn === ref.turn);
-    if (!scene?.eligible || !artworkPassageSize(scene.text.slice(ref.start,ref.end)).fits) return actions;
-    return [...actions,{label:'Create scene art',run:()=>{
+    if (!scene?.eligible) return actions;
+    const length = ref.end - ref.start;
+    actions.push({label:'Find Templates',run:()=>referenceLibrary.open('narrative')});
+    actions.push({label:'Check viewpoint',run:()=>openViewpoint(scene.turn)});
+    if (project.id === starterStoryId) return actions;
+    if (length > 0 && length <= 2400) actions.push({label:'Restyle selection',run:()=>restyler.open(ref)});
+    if (artworkPassageSize(scene.text.slice(ref.start,ref.end)).fits) actions.push({label:'Create scene art',run:()=>{
       workspaceTools.open('artwork');
       artworkView.setSelection(ref);
-    }}];
+    }});
+    return actions;
   }
 });
 
@@ -1105,6 +1199,7 @@ function revisionModel(project) {
 async function syncBackgroundReview(settings) {
   if (!state) return;
   const project = current();
+  if (!isNarrativeProject(project) || !isSavedProject(project)) return;
   if (!settings && backgroundRequest) return;
   // A toggle/model choice wins over an in-flight status read.
   const request = {};
@@ -1197,7 +1292,7 @@ function goToSpread(index) {
 }
 
 function updateBookSpread() {
-  if (storyView !== 'book') return;
+  if (storyView !== 'book' || !isNarrativeProject(current())) return;
   const available = desktopBook.matches && chapters.length > 0;
   const active = available && bookSpreadWanted;
   const wasActive = bookPages.hasAttribute('data-spread');
@@ -1330,22 +1425,21 @@ function renderBook() {
 }
 
 function showStoryView(view) {
-  if (storyView === view) return;
-  if (storyView === 'book') rememberBookPosition();
+  const project = current();
+  if (!availableStoryViews(project).some(([name])=>name === view)) return;
+  const wasInVisuals = Boolean(visualProjectId);
+  if (wasInVisuals) leaveVisuals();
+  if (storyView === view && !wasInVisuals) return;
+  const narrative = isNarrativeProject(project);
+  if (narrative && storyView === 'book') rememberBookPosition();
   if (storyView === 'write') closeTurnInsertion();
   storyView = view;
+  selectedViews.set(project.id,view);
   closeTurnMenu();
-  for (const [name,tab,panel] of storyViews) {
-    const selected = name === storyView;
-    $(`#${tab}`).setAttribute('aria-selected',String(selected));
-    $(`#${tab}`).tabIndex = selected ? 0 : -1;
-    $(`#${panel}`).hidden = !selected;
-  }
-  workspaceTools.setWritingView(view === 'write');
+  renderModeWorkspace(project);
   if (view !== 'write') passageSelection.highlight([]);
-  const url = new URL(location.href);
-  url.searchParams.set('view',view);
-  history.replaceState(null,'',url);
+  updateViewUrl(view);
+  if (!narrative) return;
   if (view === 'graph' && !settingsDraftChanged()) loadSettings();
   if (view === 'book') renderBook();
   else if (view === 'board') sceneBoard.render();
@@ -1360,20 +1454,32 @@ function rememberBookPosition() {
     bookPositions.set(bookStoryId,bookReader.scrollTop);
   }
 }
-bookReader.addEventListener('scroll',() => { if (storyView === 'book') rememberBookPosition(); },{passive:true});
+bookReader.addEventListener('scroll',() => {
+  if (storyView === 'book' && isNarrativeProject(current())) rememberBookPosition();
+},{passive:true});
 let viewSlide;
 async function navigateStoryView(view,slide = false) {
-  if (!state || view === storyView) return false;
-  if (storyView === 'graph' && !await confirmGraphNavigation()) {
+  if (!state || view === storyView && !visualProjectId) return false;
+  if (view === 'visuals') {
+    if (visualProjectId || projectMode(current()) === 'unsupported') return false;
+    if (storyView === 'graph' && !await confirmGraphNavigation()) return false;
+    showVisuals(current());
+    updateViewUrl('visuals');
+    renderModeWorkspace(current());
+    return true;
+  }
+  const views = availableStoryViews(current());
+  const nextIndex = views.findIndex(([name])=>name === view);
+  if (nextIndex < 0) return false;
+  if (!visualProjectId && storyView === 'graph' && !await confirmGraphNavigation()) {
     $('#graphTab').focus();
     return false;
   }
-  const currentIndex = storyViews.findIndex(([name])=>name === storyView);
-  const nextIndex = storyViews.findIndex(([name])=>name === view);
+  const currentIndex = views.findIndex(([name])=>name === storyView);
   viewSlide?.cancel();
   showStoryView(view);
   if (slide && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const panel = document.getElementById(storyViews[nextIndex][2]);
+    const panel = document.getElementById(views[nextIndex][2]);
     const offset = nextIndex > currentIndex ? 14 : -14;
     viewSlide = panel.animate([{transform:'translateX(' + offset + 'px)',opacity:.8},
       {transform:'translateX(0)',opacity:1}],
@@ -1385,10 +1491,11 @@ for (const [view,tab] of storyViews) $(`#${tab}`).onclick = event => void naviga
 $('.story-tabs').addEventListener('keydown',async event => {
   if (!state || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
   event.preventDefault();
-  const index = storyViews.findIndex(([view])=>view === storyView);
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? storyViews.length - 1
-    : (index + storyViews.length + (event.key === 'ArrowRight' ? 1 : -1)) % storyViews.length;
-  const [view,tab] = storyViews[next];
+  const views = [...availableStoryViews(current()), ['visuals','openVisualsTab']];
+  const index = views.findIndex(([,id])=>id === event.target.closest('[role=tab]')?.id);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? views.length - 1
+    : (index + views.length + (event.key === 'ArrowRight' ? 1 : -1)) % views.length;
+  const [view,tab] = views[next];
   if (await navigateStoryView(view)) $(`#${tab}`).focus();
 });
 bookChapter.onchange = () => {
@@ -1546,6 +1653,8 @@ function arrangeWriteScenes(list,project,chapters) {
 
 const manuscriptCursorKey = id => 'story-manuscript-cursor:' + id;
 const cursorTurn = project => Number(getSession(manuscriptCursorKey(project.id))?.split(':')[0]) || undefined;
+const cursorLensKey = project => 'story-cursor-lens:' + project.id;
+const cursorLens = project => getSession(cursorLensKey(project)) || 'before';
 const cursorDivider = () => $('#messageList .turn-cursor[aria-pressed="true"]');
 let cursorNoticeTimer;
 
@@ -1558,6 +1667,7 @@ function setManuscriptCursor(turn, divider, animate = false) {
   const end = !turn && [...document.querySelectorAll('.turn-cursor[data-before-turn=""]')].at(-1);
   const after = (divider || end)?.dataset.cursorAfter;
   setSession(manuscriptCursorKey(project.id),turn || after ? `${turn || 0}:${after || ''}` : '');
+  if (changed) setSession(cursorLensKey(project),'before');
   workspaceTools.setComposerOpen(true);
   syncRoute();
   if (changed) {
@@ -1588,9 +1698,17 @@ function syncManuscriptCursor(project) {
   $('#showManuscriptCursor').textContent = context
     ? `Before Chapter ${context.chapter} · Scene ${context.scene}` : 'Insertion point removed';
   $('#clearManuscriptCursor').disabled = busy;
-  const count = context ? context.nearby.filter(scene=>!scene.withheld).length : 0;
-  $('#manuscriptCursorContext').textContent = context && authorMode(project) !== 'manual'
-    ? `${count} nearby ${count === 1 ? 'scene excerpt' : 'scene excerpts'} + whole-book graph` : '';
+  const prose = authorMode(project) === 'story';
+  const agent = authorMode(project) === 'agent';
+  const lens = agent ? cursorLens(project) : 'before';
+  const choice = $('#narrativeCursorLens');
+  choice.parentElement.hidden = !active || !agent;
+  choice.value = lens;
+  choice.disabled = busy;
+  const count = context ? context.nearby.filter(scene=>!scene.withheld &&
+    (scene.side === 'before' || lens === 'book' || (lens === 'seam' && scene.turn === turn))).length : 0;
+  $('#manuscriptCursorContext').textContent = context && prose
+    ? `${count} preceding ${count === 1 ? 'excerpt' : 'excerpts'} · earlier canon` : '';
   const dividers = [...document.querySelectorAll('#messageList .turn-cursor')];
   const matching = dividers.filter(button=>Number(button.dataset.beforeTurn) === (turn || 0));
   const after = getSession(manuscriptCursorKey(project.id))?.split(':')[1];
@@ -1601,6 +1719,10 @@ function syncManuscriptCursor(project) {
     button.disabled = busy || Boolean(composerEdit);
   });
 }
+$('#narrativeCursorLens').onchange = event=>{
+  setSession(cursorLensKey(current()),event.target.value);
+  syncRoute();
+};
 $('#clearManuscriptCursor').onclick = ()=>{ setManuscriptCursor(); showLatestStoryTurn(); };
 $('#showManuscriptCursor').onclick = ()=>{
   const divider = cursorDivider();
@@ -1633,6 +1755,8 @@ function addTurnInsertControls(list,project,manuscript) {
 }
 
 function renderMessages() {
+  if (!state || !isNarrativeProject(current())) return;
+  if (visualProjectId === current().id) return;
   if (storyView !== 'write') {
     writeNeedsRender = true;
     if (storyView === 'book') renderBook();
@@ -1688,7 +1812,7 @@ function renderMessages() {
     const reply = editorMessage('assistant',message);
     const body = reply.querySelector('.message-body');
     if (proposal) {
-      const review = el('button','text-button','Review changes');
+      const review = el('button','text-button','Review pending changes');
       review.type = 'button';
       review.disabled = busy || Boolean(composerEdit);
       review.onclick = ()=>reviewAgentRevision(project,proposal);
@@ -1885,7 +2009,10 @@ function saveComposerEdit(rewrite = false) {
   if (changed || verified && message.contentSensitivity !== 'reviewed-safe') {
     if (changed || verified) delete project.storyFlow;
     message.content = input.value;
-    if (changed) delete message.continuityPending;
+    if (changed) {
+      delete message.continuityPending;
+      if (message.role === 'assistant') message.continuityNeedsReview = true;
+    }
     if (verified) setSensitivity(message,'reviewed-safe');
     else if (message.contentSensitivity !== 'explicit') setSensitivity(message,'unclassified');
     syncEditedTake(message);
@@ -1931,9 +2058,11 @@ function renderPending() {
   if (atBottom && !anchor) box.scrollTop = box.scrollHeight;
 }
 function syncRoute() {
+  if (!state) return;
   const transcript = $('#messages');
   const followLatest = storyView === 'write' && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
   const project = current();
+  const narrative = isNarrativeProject(project);
   const mode = authorMode(project);
   const editingStory = mode === 'agent';
   const manual = mode === 'manual' && !composerEdit;
@@ -1942,48 +2071,65 @@ function syncRoute() {
   workspaceTools.setComposerEditing(Boolean(composerEdit));
   if (manual || hasApiKey() || composerEdit || !workspaceTools.composerOpen) clearComposerConnectionWarning();
   $('#authorMode').value = mode;
+  $('#authorMode').querySelector('[value="story"]').disabled = !narrative;
+  const manualOption = $('#authorMode').querySelector('[value="manual"]');
+  manualOption.textContent = narrative ? 'Manual prose' : 'Manual writing';
+  manualOption.dataset.help = narrative ? 'Write or paste your own prose directly into the manuscript.'
+    : 'Add text directly to your draft.';
   $('#routeModels').classList.toggle('editor-route',editingStory || manual);
   $('#routeModels').hidden = Boolean(composerEdit && !rewriting);
-  $('#sensitiveSceneLabel').hidden = manual || editingStory || Boolean(composerEdit && !rewriting);
-  $('#sensitiveScene').checked = sensitiveDraft(project);
+  $('#sensitiveSceneLabel').hidden = !narrative || manual || editingStory || Boolean(composerEdit && !rewriting);
+  $('#sensitiveScene').checked = narrative && sensitiveDraft(project);
   $('#sensitiveScene').disabled = busy;
   $('#authorMode').disabled = busy || Boolean(composerEdit);
   modePicker.sync();
   $('#sceneModelControl').hidden = manual || Boolean(composerEdit && !rewriting);
   sceneModelChoice.disabled = busy || Boolean(composerEdit);
   $('#sceneModelLabel').textContent = editingStory ? 'Agent model' : 'Prose artist';
-  sceneModelChoice.title = editingStory ? 'This model brainstorms and helps revise the manuscript or story details.'
+  sceneModelChoice.title = editingStory ? 'This model brainstorms and helps revise the manuscript or project details.'
     : 'This model writes the next scene.';
   syncSceneModel(model,mode);
+  const modeLabel = $('#authorMode').selectedOptions[0]?.textContent || 'Mode';
+  const modelLabel = model && sceneModelChoice.selectedOptions[0]?.textContent;
+  const modelDisclosure = $('#toggleComposerModels');
+  modelDisclosure.querySelector('span').textContent = [modeLabel,modelLabel].filter(Boolean).join(' · ');
+  modelDisclosure.setAttribute('aria-label','Mode and models: ' + modelDisclosure.textContent.trim());
   $('#continuityModelControl').hidden = manual || editingStory || Boolean(composerEdit && !rewriting);
   continuityModelChoice.disabled = busy;
-  syncContinuityModel(project);
+  if (narrative) syncContinuityModel(project);
   $('#routeSummary').textContent = !manual && !composerEdit && !editingStory && sensitiveDraft(project) && model && !canWriteSensitive(model)
     ? 'Choose an NSFW-friendly writer.' : '';
   $('#providerButton').disabled = busy || Boolean(composerEdit);
   document.querySelectorAll('[data-remove-chapter-divider]').forEach(button=>{
     button.disabled = busy || Boolean(composerEdit);
   });
-  $('#manualSensitivity').hidden = !manual;
+  $('#manualSensitivity').hidden = !narrative || !manual;
   $('#contextIndicator').hidden = manual;
-  $('#sendButton').textContent = manual ? 'Save prose' : 'Send';
+  $('#sendButton').textContent = manual ? (narrative ? 'Save prose' : 'Add to draft') : 'Send';
   $('#composerEditStatus').hidden = !composerEdit;
   $('#composerEditStatus').textContent = composerEdit ? `Editing turn ${composerEdit.turnNumber}` : '';
+  $('#reviewGeneratedProse').hidden = !narrative || !getSession(recoveredProseKey(project.id));
   $('#verifyComposerEditLabel').hidden = !composerEdit;
   $('#verifyComposerEdit').checked = Boolean(composerEdit?.verified);
   $('#instructionLabel').textContent = composerEdit ? 'Edit turn text' : manual ? 'Manuscript prose' : editingStory ? 'What would you like the Agent to do?' : 'What happens next?';
-  const targeted = !composerEdit && cursorTurn(project);
-  $('#instruction').placeholder = manual ? 'Write or paste your prose…' : targeted ? (editingStory ? 'Ask about the scenes around the cursor…' : 'What should happen at the cursor?') : editingStory ? 'Ask about the story or request a revision…' : 'Write the next beat or tell the narrator what happens…';
+  const targeted = narrative && !composerEdit && cursorTurn(project);
+  $('#instruction').placeholder = narrative
+    ? (manual ? 'Write or paste your prose…' : targeted ? (editingStory ? 'Ask about the scenes around the cursor…' : 'What should happen at the cursor?') : editingStory ? 'Ask about the story or request a revision…' : 'Write the next beat or tell the narrator what happens…')
+    : manual ? 'Write or paste text for the draft…' : modeAgentPlaceholder(project);
   $('#cancelComposerEdit').hidden = !composerEdit;
   $('#saveComposerOnly').hidden = !rewriting;
   $('#composeShortcut').textContent = rewriting ? '⌘/Ctrl + Enter to rewrite'
     : composerEdit || manual ? '⌘/Ctrl + Enter to save' : '⌘/Ctrl + Enter to send';
   $('#sendButton').disabled = busy;
   $('#sendButton').setAttribute('aria-busy',String(busy));
-  syncStoryFlow(project);
-  syncManuscriptCursor(project);
+  if (narrative) {
+    syncStoryFlow(project);
+    syncManuscriptCursor(project);
+  }
+  $('#manuscriptCursorBar').hidden ||= !narrative;
+  syncModeComposerTarget(project);
   updateContextIndicator();
-  if (storyView === 'write' && workspaceTools.activeTool) revisionViews.render();
+  if (narrative && storyView === 'write' && workspaceTools.activeTool) revisionViews.render();
   if (followLatest) transcript.scrollTop = transcript.scrollHeight;
 }
 function speakerMetadata(speaker) {
@@ -2115,22 +2261,127 @@ async function requestStoryFlow() {
 }
 
 $('#requestStoryFlow').onclick = () => void requestStoryFlow();
-function openRouterSnapshot(project, messages, replyTime) {
+function openRouterSnapshot(project, messages, replyTime, beforeTurn) {
   return {
     id:project.id,
     ...Object.fromEntries(settingsFields.map(key => [key,project[key] || ''])),
     storyStartAt:project.storyStartAt, storyStartSource:project.storyStartSource, graphUpdates:project.graphUpdates,
     cast:project.cast, relationships:project.relationships, plotEvents:project.plotEvents, replyTime,
     contextTime:lastStoryTime({...project,messages}),
-    ...(project.sceneBoard?.chapters && {sceneBoard:{chapters:project.sceneBoard.chapters}}),
+    ...(project.sceneBoard && {sceneBoard:project.sceneBoard}),
+    ...(project.revisionNotes && {revisionNotes:project.revisionNotes}),
+    ...((beforeTurn !== undefined || messages.some(turn=>turn.excludeFromContext || turn.continuityNeedsReview || turn.selectedAlternative || !isAvailableToMcp(turn))) && project.graphHistory && {graphHistory:project.graphHistory}),
     messages, agentHistory:project.agentHistory, setupHistory:project.setupHistory
   };
 }
 
+function proseSource(project) {
+  const {agentHistory,setupHistory,...source} = openRouterSnapshot(project,project.messages,undefined,0);
+  return {...source,nextTurn:project.nextTurn,demoGeneration:project.id === starterStoryId ? demoGeneration : undefined};
+}
+
+function saveGeneratedProse(storyId,requested,apply) {
+  const persist = save().then(async ()=>{
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await mergeServerLibrary({ifChanged:true});
+      const target = state.projects.find(project=>project.id === storyId);
+      if (!target || !sameValue(proseSource(target),requested) || (current() === target && settingsDraftChanged())) {
+        throw Error('The manuscript or story settings changed while the scene was being written.');
+      }
+      const before = structuredClone(target);
+      const next = structuredClone(before);
+      const value = apply(next);
+      const starterOnly = target.id === starterStoryId && state.activeId === starterStoryId;
+      const body = JSON.stringify(starterOnly ? next : {
+        ...state,projects:state.projects.map(project=>project === target ? next : project)
+      });
+      const response = await fetch(starterOnly ? '/api/starter' : '/api/state',{
+        method:'PUT',headers:{'Content-Type':'application/json','If-Match':revision},body
+      });
+      // Recheck the source after a race, including edits that did not change the transcript.
+      if (response.status === 409) continue;
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || 'The generated scene could not be saved.');
+
+      const latest = state.projects.find(project=>project.id === storyId);
+      const {library} = mergeLibrary({projects:[before]}, {projects:latest ? [latest] : []}, {projects:[next]});
+      if (!library) {
+        // Keep the older merge base so the regular save path cannot overwrite either edit.
+        return {value,warning:'The generated scene was saved. Another change in this tab conflicts with it. Export your work in this tab before reloading.'};
+      }
+      const sent = normalize(starterOnly
+        ? {activeId:starterStoryId,projects:[JSON.parse(body)]} : JSON.parse(body));
+      baseLibrary = starterOnly ? {...baseLibrary,
+        projects:[...baseLibrary.projects.filter(project=>project.id !== starterStoryId),...sent.projects]} : sent;
+      revision = result.revision;
+      adoptLibrary({...state,projects:state.projects.map(project=>project.id === storyId ? library.projects[0] : project)});
+      if (!dirty) status('Saved locally');
+      return {value};
+    }
+    throw Error('The library kept changing while the scene was being saved.');
+  });
+  pendingSave = persist.catch(()=>{});
+  return persist;
+}
+
+const recoveredProseKey = storyId => 'story-recovered-prose:' + storyId;
+function recoveredProse(storyId) {
+  try {
+    const drafts = JSON.parse(getSession(recoveredProseKey(storyId)) || '[]');
+    return Array.isArray(drafts) ? drafts : [];
+  } catch {
+    return [];
+  }
+}
+let openProseDraft;
+const proseReview = $('#generatedProseReview');
+
+function showGeneratedProse(draft) {
+  openProseDraft = draft;
+  $('#generatedProseStatus').textContent = draft.reason;
+  $('#generatedProseText').value = draft.text;
+  $('#generatedProseDirection').value = draft.direction;
+  $('#generatedProseCopyStatus').textContent = '';
+  if (!proseReview.open) proseReview.showModal();
+}
+
+function recoverGeneratedProse(project,draft,reason) {
+  const saved = {...draft,id:id(),storyId:project.id,reason};
+  setSession(recoveredProseKey(project.id),JSON.stringify([...recoveredProse(project.id),saved]));
+  showGeneratedProse(saved);
+}
+
+$('#reviewGeneratedProse').onclick = ()=>{
+  const draft = recoveredProse(current().id).at(-1);
+  if (draft) showGeneratedProse(draft);
+};
+$('#copyGeneratedProse').onclick = async ()=>{
+  const text = $('#generatedProseText');
+  try {
+    await navigator.clipboard.writeText(text.value);
+    $('#generatedProseCopyStatus').textContent = 'Prose copied.';
+  } catch {
+    text.select();
+    $('#generatedProseCopyStatus').textContent = 'Use your device’s Copy command.';
+  }
+};
+$('#discardGeneratedProse').onclick = ()=>{
+  const drafts = recoveredProse(openProseDraft.storyId).filter(draft=>draft.id !== openProseDraft.id);
+  setSession(recoveredProseKey(openProseDraft.storyId),drafts.length ? JSON.stringify(drafts) : '');
+  proseReview.close();
+  syncRoute();
+};
+proseReview.addEventListener('close',()=>{
+  openProseDraft = undefined;
+  $('#generatedProseText').value = '';
+  $('#generatedProseDirection').value = '';
+});
+
 function setBusy(value) {
   busy = value;
   syncRoute();
-  renderMessages();
+  if (isNarrativeProject(current())) renderMessages();
+  else if (storyView === 'write') renderModeAgentTranscript(current());
 }
 
 async function generateAgentEdit(project) {
@@ -2145,7 +2396,7 @@ async function generateAgentEdit(project) {
     return error('Choose an agent model, then send again.');
   }
   const beforeTurn = cursorTurn(project);
-  const budgetProblem = editorContext(project,instruction,model,beforeTurn).problem;
+  const budgetProblem = editorContext(project,instruction,model,beforeTurn,cursorLens(project)).problem;
   if (budgetProblem) return error(budgetProblem);
   editingStateFor = {projectId:project.id,instruction,beforeTurn};
   if (!beforeTurn) showLatestStoryTurn();
@@ -2155,7 +2406,7 @@ async function generateAgentEdit(project) {
     if (dirty || !state.projects.includes(project)) throw Error('Save the story and try again.');
     const result = await api('/api/story-edits',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({storyId:project.id,revision,provider:modelProvider(model),model,instruction,beforeTurn})
+      body:JSON.stringify({storyId:project.id,revision,provider:modelProvider(model),model,instruction,beforeTurn,...(beforeTurn && {lens:cursorLens(project)})})
     });
     if (getSession(draftKey(project.id,'agent'))?.trim() === instruction) setSession(draftKey(project.id,'agent'),'');
     editingStateFor = undefined;
@@ -2188,37 +2439,34 @@ async function generateAtManuscriptCursor(project,model) {
   }
   const {problem} = promptForDraft();
   if (problem) return error(problem);
-  const snapshot = openRouterSnapshot(project,project.messages);
-  const requested = JSON.stringify(snapshot);
+  const snapshot = openRouterSnapshot(project,project.messages,undefined,beforeTurn);
+  const requested = structuredClone(proseSource(project));
+  let completed;
   error();
   generatingFor = {projectId:project.id,beforeTurn};
   setBusy(true);
   try {
     await save();
     if (dirty || !state.projects.includes(project)) throw Error('Save the story and try again.');
-    if (JSON.stringify(openRouterSnapshot(project,project.messages)) !== requested) throw Error('The story changed. Check the insertion point and try again.');
+    if (!sameValue(proseSource(project),requested)) throw Error('The story changed. Check the insertion point and try again.');
     const draft = await api('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({project:snapshot,instruction,model,provider:modelProvider(model),
         agentModel,agentProvider:modelProvider(agentModel),sensitive,mode:'insert',beforeTurn})});
-    await mergeServerLibrary({ifChanged:true});
-    if (!state.projects.includes(project) || JSON.stringify(openRouterSnapshot(project,project.messages)) !== requested) {
-      throw Error('The manuscript or story state changed. Your direction is still in the composer.');
-    }
     const content = stripSpeakerName(draft.text || '',narrator.name).trim();
     if (!content) throw Error('The writer returned no prose.');
+    completed = {text:content,direction:instruction};
     const storyTime = isStoryTime(draft.storyTime) ? draft.storyTime : undefined;
-    const inserted = placeSceneBefore(project,beforeTurn,()=>{
-      appendTurn(project,{role:'user',content:instruction,insertedAtCursor:true,
+    const {value:inserted,warning} = await saveGeneratedProse(project.id,requested,target=>placeSceneBefore(target,beforeTurn,()=>{
+      appendTurn(target,{role:'user',content:instruction,insertedAtCursor:true,
         contentSensitivity:sensitive ? 'explicit' : validSensitivity(draft.input) ? draft.input : 'unclassified'});
-      const turn = appendTurn(project,{role:'assistant',content,insertedAtCursor:true,
+      const turn = appendTurn(target,{role:'assistant',content,insertedAtCursor:true,
         ...speakerMetadata(narrator),storyTime,contentSensitivity:validSensitivity(draft.reply) ? draft.reply : 'unclassified'});
-      dateWriterTurn(project);
-      applyTurnGraphUpdates(project,project.messages.at(-1),graphSuggestions(draft.suggestions),{allowAutomatic:false});
+      dateWriterTurn(target);
+      applyTurnGraphUpdates(target,target.messages.at(-1),graphSuggestions(draft.suggestions),{allowAutomatic:false});
       return turn;
-    });
-    markDirty(project);
-    await save();
-    if (dirty) return;
+    }));
+    completed = undefined;
+    if (warning) return error(warning);
     if (getSession(draftKey(project.id))?.trim() === instruction) setSession(draftKey(project.id),'');
     if (current() === project) field.value = getSession(draftKey(project.id)) || '';
     render();
@@ -2228,7 +2476,8 @@ async function generateAtManuscriptCursor(project,model) {
       else if (draft.metadataFailed) error('The draft was inserted. Review its context label before using it with a general model.');
     }
   } catch (failure) {
-    if (current() === project) error(failure.message);
+    if (completed) recoverGeneratedProse(project,completed,failure.message);
+    else if (current() === project) error(failure.message);
   } finally {
     generatingFor = null;
     setBusy(false);
@@ -2238,6 +2487,7 @@ async function generateAtManuscriptCursor(project,model) {
 async function generate() {
   if (busy || !state) return;
   const project = current();
+  if (!isNarrativeProject(project)) return submitModeComposer(project);
   if (authorMode(project) === 'manual') return saveManualProse(project);
   if (authorMode(project) === 'agent') return generateAgentEdit(project);
   const model = writingModel(project);
@@ -2315,13 +2565,15 @@ async function generate() {
   }
   if (answering) markDirty(project);
 
-  const originalHistory = JSON.stringify(project.messages);
+  const instruction = authorTurn?.content ?? direction;
+  const requested = structuredClone(proseSource(project));
+  let completed;
   generatingFor = {projectId:project.id};
   setBusy(true);
   try {
     await save();
-    if (dirty || !state.projects.includes(project) || JSON.stringify(project.messages) !== originalHistory) {
-      throw Error('The direction could not be saved against the latest transcript. Check the story and try again.');
+    if (dirty || !state.projects.includes(project) || !sameValue(proseSource(project),requested)) {
+      throw Error('The direction could not be saved against the latest story. Check the story and try again.');
     }
     const contextProject = replacement ? storyAtTurn(project,directionIndex) : project;
     const history = project.messages.slice(0,directionIndex);
@@ -2330,55 +2582,53 @@ async function generate() {
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
-        project:snapshot, instruction:authorTurn?.content ?? direction, provider:modelProvider(model),model,
+        project:snapshot, instruction, provider:modelProvider(model),model,
         agentProvider:modelProvider(agentModel),agentModel,sensitive,
         flow:refreshDirections,
         mode:replacement ? 'replace' : 'send'
       })
     });
-    const {text} = response;
-    await mergeServerLibrary({ifChanged:true});
-    if (!text?.trim()) throw Error('The co-writer returned an empty response.');
-    const target = state.projects.find(item => item.id === project.id);
-    if (!target || JSON.stringify(target.messages) !== originalHistory) {
-      throw Error('The story changed while writing. Try again from the updated scene.');
-    }
-    const savedDirection = target.messages[directionIndex];
-    if (savedDirection.contentSensitivity !== 'explicit'
-      && (savedDirection.contentSensitivity !== 'reviewed-safe' || response.input === 'explicit')) {
-      setSensitivity(savedDirection,validSensitivity(response.input) ? response.input : 'unclassified');
-    }
-    const prose = stripSpeakerName(text,narrator.name);
-    if (replacement) {
-      const reply = target.messages[directionIndex + 1];
-      reply.content = prose;
-      Object.assign(reply,speakerMetadata(narrator));
-      setSensitivity(reply,validSensitivity(response.reply) ? response.reply : 'unclassified');
-      syncEditedTake(reply);
-      delete reply.graphSuggestions;
-      delete reply.continuityPending;
-      if (!reply.selectedAlternative) delete reply.firstTakeSuggestions;
-    }
-    const suggestions = target.graphUpdates === false ? [] : graphSuggestions(response.suggestions);
-    const contextChanged = JSON.stringify(openRouterSnapshot(target,history,snapshot.replyTime)) !== JSON.stringify(snapshot);
-    if (!replacement) appendTurn(target, {role:'assistant', content:prose, ...speakerMetadata(narrator),
-      contentSensitivity:validSensitivity(response.reply) ? response.reply : 'unclassified',
-      storyTime:recordStoryTime(target,response.storyTime)});
-    if (!replacement) dateWriterTurn(target);
-    if (!replacement) applyTurnGraphUpdates(target,target.messages.at(-1),suggestions,{
-      allowAutomatic:!contextChanged && isAvailableToMcp(savedDirection) && response.input === 'safe' && response.reply === 'safe'
-        && !(target.id === current().id && settingsDraftChanged())
+    const prose = stripSpeakerName(response.text || '',narrator.name).trim();
+    if (!prose) throw Error('The co-writer returned an empty response.');
+    completed = {text:prose,direction:instruction};
+    const {warning} = await saveGeneratedProse(project.id,requested,target=>{
+      const savedDirection = target.messages[directionIndex];
+      if (savedDirection.contentSensitivity !== 'explicit'
+        && (savedDirection.contentSensitivity !== 'reviewed-safe' || response.input === 'explicit')) {
+        setSensitivity(savedDirection,validSensitivity(response.input) ? response.input : 'unclassified');
+      }
+      const contentSensitivity = validSensitivity(response.reply) ? response.reply : 'unclassified';
+      if (replacement) {
+        const reply = target.messages[directionIndex + 1];
+        reply.content = prose;
+        Object.assign(reply,speakerMetadata(narrator));
+        setSensitivity(reply,contentSensitivity);
+        syncEditedTake(reply);
+        delete reply.graphSuggestions;
+        delete reply.continuityPending;
+        if (!reply.selectedAlternative) delete reply.firstTakeSuggestions;
+      } else {
+        appendTurn(target,{role:'assistant',content:prose,...speakerMetadata(narrator),contentSensitivity,
+          storyTime:recordStoryTime(target,response.storyTime)});
+        dateWriterTurn(target);
+        const suggestions = target.graphUpdates === false ? [] : graphSuggestions(response.suggestions);
+        applyTurnGraphUpdates(target,target.messages.at(-1),suggestions,{
+          allowAutomatic:isAvailableToMcp(savedDirection) && response.input === 'safe' && response.reply === 'safe'
+        });
+      }
+      if (validStoryFlowOptions(response.flowOptions)) {
+        target.storyFlow = {source:modelProvider(agentModel),afterTurn:storyFlowTurn(target),options:response.flowOptions};
+      }
     });
-    flowNotice.delete(target.id);
-    if (validStoryFlowOptions(response.flowOptions)) {
-      target.storyFlow = {source:modelProvider(agentModel),afterTurn:storyFlowTurn(target),options:response.flowOptions};
-    } else if (response.flowUnavailable) {
-      flowNotice.set(target.id,'The scene was saved. Use Suggest directions to try again.');
+    completed = undefined;
+    if (warning) return error(warning);
+    flowNotice.delete(project.id);
+    if (!validStoryFlowOptions(response.flowOptions) && response.flowUnavailable) {
+      flowNotice.set(project.id,'The scene was saved. Use Suggest directions to try again.');
     }
     const classifiedExplicit = response.reply === 'explicit' || (!sensitive && response.input === 'explicit');
-    if (classifiedExplicit) setSession(sensitiveKey(target.id),'true');
-    markDirty(target);
-    if (current().id !== project.id) return;
+    if (classifiedExplicit) setSession(sensitiveKey(project.id),'true');
+    if (current()?.id !== project.id) return;
     if (response.truncated) {
       const unverified = response.input === 'unclassified' || response.reply === 'unclassified';
       error('This reply reached Story Studio’s output limit and may end mid-scene.' +
@@ -2387,7 +2637,8 @@ async function generate() {
       error('Your draft is in the story. The selected continuity agent could not verify its labels or suggest map updates. Check the labels in ⋯ → Time and context before using this turn with a general model.');
     }
   } catch (e) {
-    if (current().id === project.id) {
+    if (completed) recoverGeneratedProse(project,completed,e.message);
+    else if (current()?.id === project.id) {
       const retry = replacement ? 'To retry the rewrite, click Edit on the author direction.'
         : 'To retry an unanswered direction, edit it or check its context label in ⋯ → Time and context.';
       error(`Couldn't write the turn: ${e.message} ${retry}`);
@@ -3340,7 +3591,9 @@ sceneModelChoice.onchange = () => {
     setSession(sensitiveKey(project.id),'');
   }
   syncRoute();
-  if (mode === 'agent' && project.id !== starterStoryId && revisionModel(project)) void syncBackgroundReview({model:revisionModel(project)});
+  if (isNarrativeProject(project) && mode === 'agent' && project.id !== starterStoryId && revisionModel(project)) {
+    void syncBackgroundReview({model:revisionModel(project)});
+  }
 };
 const providerKeyFields = {openrouter:$('#keyInput'),anthropic:$('#claudeKeyInput'),openai:$('#openAiKeyInput')};
 const providerRemovals = {openrouter:$('#removeOpenRouterKey'),anthropic:$('#removeClaudeKey'),openai:$('#removeOpenAiKey')};
@@ -3599,7 +3852,10 @@ function turnInsertControl(project,scene,after) {
       heading.querySelector('h2').focus({preventScroll:true});
     }
   };
-  wrapper.append(divider,trigger,actions);
+  const trailingHit = el('span','turn-cursor-end');
+  trailingHit.setAttribute('aria-hidden','true');
+  trailingHit.onclick = event=>{ if (!divider.disabled) divider.onclick(event); };
+  wrapper.append(divider,trailingHit,trigger,actions);
   return wrapper;
 }
 
@@ -4076,7 +4332,700 @@ async function requestSetup(mode) {
   }
 }
 
-$('#newProject').onclick = async () => {
+const modeDialog = $('#projectModeDialog');
+const modeProjectForm = $('#modeProjectForm');
+const modeRoot = $('#modeWorkspace');
+const modeTargets = new Map();
+const modeHosts = {write:$('#messages'),book:$('#bookReader'),board:$('#sceneBoardView'),graph:$('#graphView')};
+let chosenProjectMode, mountedModeProject, mountedModePayload, disposeMode;
+let workspaceProjectId, displayedModeView, modeAgentPending, lastModeTranscript;
+const getSavedCards = ()=>state?.referenceSkeletons || [];
+const referenceLibrary = mountReferenceLibrary($('#referenceLibrary'),{
+  getSavedCards,editCard:cardId=>saveReferenceCard(getSavedCards().find(card=>card.id === cardId))
+});
+const skeletonForm = $('#skeletonForm');
+const skeletonDialog = $('#skeletonDialog');
+let skeletonDraft;
+
+$('#projectReferenceLibrary').onclick = ()=>{
+  storyActions.open = false;
+  referenceLibrary.open(projectMode(current()));
+};
+$('#openReferenceLibrary').onclick = ()=>{
+  $('#sidebar').close();
+  referenceLibrary.open(projectMode(current()));
+};
+function saveReferenceCard(data) {
+  if (!data) return;
+  skeletonDraft = structuredClone(data);
+  skeletonForm.reset();
+  for (const field of ['title','description','excerpt','venue','level','status','acceptedAt','source']) {
+    if (data[field]) skeletonForm.elements[field].value = data[field];
+  }
+  $('#skeletonError').hidden = true;
+  skeletonDialog.showModal();
+}
+$('#cancelSkeleton').onclick = ()=>skeletonDialog.close();
+skeletonForm.onsubmit = async event=>{
+  event.preventDefault();
+  if (!skeletonDraft) return;
+  const fields = Object.fromEntries(new FormData(skeletonForm));
+  const entry = {...skeletonDraft,...fields,id:skeletonDraft.id || id(),title:fields.title.trim(),description:fields.description.trim(),excerpt:fields.excerpt.trim()};
+  const previous = state.referenceSkeletons || [];
+  const next = previous.some(record=>record.id === entry.id)
+    ? previous.map(record=>record.id === entry.id ? entry : record) : [...previous,entry];
+  const feedback = $('#skeletonError');
+  if (!entry.description || !entry.excerpt || !validReferenceSkeletons(next)) {
+    feedback.textContent = 'Add a title, an explanation, and example writing. Check the metadata and links.';
+    feedback.hidden = false;
+    return;
+  }
+  state.referenceSkeletons = next;
+  skeletonDraft = entry;
+  libraryDirty = true;
+  markDirty();
+  const submit = skeletonForm.querySelector('[type=submit],button:not([type])');
+  submit.disabled = true;
+  await save();
+  submit.disabled = false;
+  if (dirty) {
+    feedback.textContent = 'The Template could not be saved. Try again after checking your connection.';
+    feedback.hidden = false;
+    return;
+  }
+  skeletonDialog.close();
+  referenceLibrary.open('academic',entry.title);
+};
+
+const visualsRoot = $('#visualsWorkspace');
+const visualsTab = $('#openVisualsTab');
+let visualProjectId, closeVisuals, visualRequest;
+const writingModelDialog = $('#writingModelDialog');
+const writingProposalModel = $('#writingProposalModel');
+
+function selectProposalModel(scope,signal) {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const choices = models.filter(item=>isAgentModel(item.id) && hasModelProvider(item.id));
+  if (!choices.length) return Promise.reject(Error('Add a provider key in Settings to request this proposal.'));
+  if (writingModelDialog.open) return Promise.reject(Error('Close the other model selection first.'));
+  writingProposalModel.replaceChildren(...choices.map(item=>new Option(`${item.name} · ${providerNames[modelProvider(item.id)]}`,item.id)));
+  const preferred = writingModel(current(),'agent');
+  if (choices.some(item=>item.id === preferred)) writingProposalModel.value = preferred;
+  $('#writingModelScope').textContent = scope;
+  writingModelDialog.returnValue = 'cancel';
+  return new Promise((resolve,reject)=>{
+    const cancel = ()=>writingModelDialog.close('cancel');
+    signal?.addEventListener('abort',cancel,{once:true});
+    writingModelDialog.addEventListener('close',()=>{
+      signal?.removeEventListener('abort',cancel);
+      if (writingModelDialog.returnValue !== 'approve') reject(new DOMException('Model selection canceled.','AbortError'));
+      else resolve(writingProposalModel.value);
+    },{once:true});
+    writingModelDialog.showModal();
+  });
+}
+
+const proposalScopes = {
+  'academic-evidence':'The selected claim and checked evidence revisions will be sent to this provider.',
+  'theatrical-breakdown':'The selected scene and its script elements will be sent to this provider.',
+  'narrative-viewpoint':'The selected scene, earlier excerpts, and relevant earlier plot facts will be sent to this provider.'
+};
+async function requestWritingProposal(task,selection,signal,{runPages,resumeModel}={}) {
+  const storyId = current().id;
+  if (resumeModel && (!isAgentModel(resumeModel) || !hasModelProvider(resumeModel))) {
+    throw Error('The original review model is unavailable. Reconnect its provider or discard the saved review to choose another model.');
+  }
+  const model = resumeModel || await selectProposalModel(proposalScopes[task],signal);
+  await save();
+  if (current().id !== storyId || dirty) throw Error('Save and reopen this project before requesting a proposal.');
+  const baseRevision=revision;
+  const request=pageSelection=>api('/api/mode-writing-tools',{method:'POST',headers:artHeaders,signal,
+    body:JSON.stringify({storyId,revision:baseRevision,model,task,selection:pageSelection})});
+  return runPages ? runPages(request,model) : request(selection);
+}
+
+const viewpointDialog = $('#viewpointDialog'), viewpointForm = $('#viewpointForm');
+let viewpointTurn, viewpointRequest;
+function openViewpoint(turn) {
+  const scene = manuscriptChapters(current()).flat().find(scene=>scene.turn === turn);
+  if (!scene) return;
+  viewpointTurn = turn;
+  viewpointForm.elements.viewpoint.value = scene.pov || '';
+  $('#viewpointStatus').textContent = '';
+  $('#viewpointResults').replaceChildren();
+  viewpointDialog.showModal();
+}
+$('#closeViewpoint').onclick = ()=>viewpointDialog.close();
+viewpointDialog.addEventListener('close',()=>viewpointRequest?.abort());
+viewpointForm.onsubmit = async event=>{
+  event.preventDefault();
+  const button = viewpointForm.querySelector('button'), status = $('#viewpointStatus'), results = $('#viewpointResults');
+  if (button.disabled) return;
+  const controller = viewpointRequest = new AbortController();
+  button.disabled = true;
+  status.textContent = 'Preparing review…';
+  results.replaceChildren();
+  try {
+    const report = await requestWritingProposal('narrative-viewpoint',{
+      turn:viewpointTurn,viewpoint:viewpointForm.elements.viewpoint.value
+    },controller.signal);
+    if (controller.signal.aborted) return;
+    status.textContent = report.findings.length ? 'Review these possibilities before editing.' : 'No viewpoint issues found in the selected context.';
+    for (const finding of report.findings) {
+      const item = el('article','reference-card');
+      item.append(el('h3','',finding.kind),el('p','',finding.detail),el('blockquote','',finding.sceneQuote));
+      if (finding.earlierQuote) item.append(el('blockquote','',`Earlier turn ${finding.earlierTurn} · ${finding.earlierQuote}`));
+      results.append(item);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  } finally {
+    if (viewpointRequest === controller) {
+      viewpointRequest = undefined;
+      button.disabled = false;
+    }
+  }
+};
+
+function leaveVisuals() {
+  visualRequest?.abort();
+  visualRequest = undefined;
+  closeVisuals?.();
+  closeVisuals = visualProjectId = undefined;
+  visualsRoot.hidden = true;
+}
+function showVisuals(project) {
+  if (visualProjectId === project.id) return;
+  leaveVisuals();
+  closeTurnInsertion();
+  visualProjectId = project.id;
+  visualsRoot.hidden = false;
+  let visualBaseline = structuredClone(project.visuals || []);
+  async function saveVisuals(nextVisuals) {
+    if (current()?.id !== project.id) throw Error('Reopen this project before saving.');
+    if (!sameValue(project.visuals || [],visualBaseline)) throw Error('Another tab updated the Visuals gallery. Reopen it before saving.');
+    project.visuals = nextVisuals;
+    visualBaseline = structuredClone(nextVisuals);
+    markDirty(project);
+    await save();
+    if (dirty) throw Error('The visual could not be saved.');
+  }
+  const previousTab = document.getElementById(storyViews.find(([view])=>view === storyView)[1]);
+  closeVisuals = mountVisuals(visualsRoot,{
+    project,save:saveVisuals,
+    returnLabel:'Back to ' + previousTab.textContent.trim(),
+    returnToProject() {
+      showStoryView(storyView);
+      previousTab.focus();
+    },
+    async suggestVisual(selection) {
+      const controller = visualRequest = new AbortController();
+      try {
+        const {signal} = controller;
+        const model = await selectProposalModel('Diagram node labels and details from the selected records will be sent to this provider.',signal);
+        await save();
+        signal.throwIfAborted();
+        if (current()?.id !== project.id || dirty) throw Error('Save and reopen the project before requesting a diagram.');
+        return await api('/api/visual-proposal',{method:'POST',headers:artHeaders,signal,
+          body:JSON.stringify({...selection,storyId:project.id,revision,model})});
+      } finally {
+        if (visualRequest === controller) visualRequest = undefined;
+      }
+    },
+    ...(isNarrativeProject(project) ? {
+      openArtwork(){
+        showStoryView('write');
+        workspaceTools.open('artwork');
+        void refreshArtwork();
+      },
+      async place(visual) {
+        const scenes = manuscriptChapters(project).flat();
+        if (!scenes.length) throw Error('Add a manuscript scene before placing a visual.');
+        const dialog = $('#placeVisualDialog'), field = $('#placeVisualScene');
+        field.replaceChildren(new Option('Keep in gallery only',''),...scenes.map(scene=>new Option(
+          `Chapter ${scene.chapter} · Scene ${scene.number} · ${scene.content.slice(0,64)}`,String(scene.turn))));
+        field.value = String(visual.placedTurn || scenes[0].turn);
+        dialog.returnValue = 'cancel';
+        const decision = await new Promise(resolve=>{
+          dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true});
+          dialog.showModal();
+        });
+        if (decision !== 'save') return;
+        if (visual.sourceHash !== visualFingerprint(visualSource(project,visual.kind))) throw Error('The source changed. Create a current visual before placing it.');
+        const {placedTurn,...updated} = visual;
+        if (field.value) {
+          updated.placedTurn = Number(field.value);
+          if (!manuscriptChapters(project).flat().some(scene=>scene.turn === updated.placedTurn)) throw Error('That scene no longer exists.');
+        }
+        await saveVisuals(visualBaseline.map(item=>item.id === updated.id ? updated : item));
+        writeNeedsRender = true;
+        return updated;
+      }
+    } : {})
+  });
+}
+visualsTab.onclick = ()=>void navigateStoryView('visuals');
+
+function renderModeOutline(project) {
+  if (storyView !== 'write' && storyView !== 'book') return;
+  const book = storyView === 'book';
+  const mode = projectMode(project);
+  const nav = $(book ? '#bookOutline' : '#storyTurns');
+  const scrollTop = nav.scrollTop;
+  const selected = modeTargets.get(project.id)?.targetId;
+  const entries = mode === 'academic'
+    ? (book ? academicBookEntries(project.payload) : project.payload.sections || [])
+    : project.payload.elements.filter(item=>item.type === 'act' || item.type === 'scene');
+  const links = entries.map(item=>{
+    const button = el('button','graph-turn',item.title || item.name || item.text || 'Untitled');
+    button.type = 'button';
+    button.dataset.modeOutline = item.id;
+    if (!book && selected === item.id) button.setAttribute('aria-current','location');
+    button.onclick = ()=>{
+      if (book) {
+        const target = [...modeRoot.querySelectorAll('[data-mode-book-id]')].find(node=>node.dataset.modeBookId === item.id);
+        if (!target) return;
+        target.tabIndex = -1;
+        target.scrollIntoView({block:'start'});
+        target.focus({preventScroll:true});
+        return;
+      }
+      workspaceTools.dismissOutline();
+      disposeMode?.focusTarget?.(item.id);
+    };
+    return button;
+  });
+  nav.replaceChildren(...(links.length ? links : [el('p','form-note', mode === 'academic' ? 'No sections yet.' : 'No acts or scenes yet.')]));
+  nav.scrollTop = scrollTop;
+}
+
+function modeTargetLabel({targetKind,targetId,label}) {
+  return label || targetKind?.replace(/-/g,' ') || targetId;
+}
+
+function modeAgentPlaceholder(project) {
+  const target = modeTargets.get(project.id);
+  if (target?.targetKind === 'scene') return 'Ask about the selected scene…';
+  if (target) return ['section','element'].includes(target.targetKind)
+    ? 'Ask about the selection or request a revision…' : 'Ask about the selected record…';
+  const academic = projectMode(project) === 'academic';
+  const hasDraft = academic ? project.payload.sections?.length : project.payload.elements?.some(row=>row.type!=='raw');
+  return hasDraft
+    ? 'Ask about the project, or select draft text to revise…'
+    : 'Ask about the project or draft the opening…';
+}
+
+function refreshModeDraftTarget(project) {
+  const target = modeTargets.get(project.id);
+  if (!['section','element','scene'].includes(target?.targetKind)) return;
+  const section = target.targetKind === 'section';
+  const rows = section ? project.payload.sections : project.payload.elements;
+  const row = rows?.find(item=>item.id === target.targetId);
+  if (!row) {
+    modeTargets.delete(project.id);
+    return;
+  }
+  target.label = section ? row.title : row.text.trim().slice(0,80) || target.label;
+}
+
+function syncModeComposerTarget(project) {
+  const target = isNarrativeProject(project) ? undefined : modeTargets.get(project.id);
+  const kindMatchesDraft = ['section','element'].includes(target?.targetKind);
+  $('#modeComposerTarget').hidden = !target || authorMode(project) === 'manual' && !kindMatchesDraft;
+  $('#jumpToModeComposerTarget').hidden = !kindMatchesDraft;
+  $('#modeComposerTargetLabel').textContent = target ? modeTargetLabel(target) : '';
+}
+
+function setModeTarget(project,target) {
+  if (target?.targetId) modeTargets.set(project.id,target);
+  else modeTargets.delete(project.id);
+  if (current()?.id !== project.id) return;
+  syncModeComposerTarget(project);
+  for (const button of $('#storyTurns').querySelectorAll('[data-mode-outline]')) {
+    if (button.dataset.modeOutline === target?.targetId) button.setAttribute('aria-current','location');
+    else button.removeAttribute('aria-current');
+  }
+  if (authorMode(project) === 'agent') {
+    $('#instruction').placeholder = modeAgentPlaceholder(project);
+    updateContextIndicator();
+  }
+}
+
+$('#clearModeComposerTarget').onclick = ()=>{
+  disposeMode?.clearTarget?.();
+  setModeTarget(current(),undefined);
+  $('#instruction').focus({preventScroll:true});
+};
+$('#jumpToModeComposerTarget').onclick = ()=>{
+  const target = modeTargets.get(current()?.id);
+  if (target) disposeMode?.focusTarget?.(target.targetId);
+};
+
+function sourceContent(value) {
+  if (value===null || typeof value!=='object') return document.createTextNode(String(value ?? '—'));
+  const list=el('dl','mode-source-fields');
+  for (const [key,field] of Object.entries(value)) {
+    if (Array.isArray(field) && !field.length) continue;
+    const label=Array.isArray(value) ? 'Item '+(Number(key)+1) : key.replace(/([a-z])([A-Z])/g,'$1 $2');
+    const term=el('dt','',label);
+    const detail=el('dd');
+    detail.append(sourceContent(field));
+    list.append(term,detail);
+  }
+  return list;
+}
+
+function modeAnswerSources(project,entry) {
+  const container=el('details','mode-answer-sources');
+  const count=entry.context.reads.length;
+  container.append(el('summary','',count ? 'Sources used · '+(count+1) : 'Source used'));
+  const addresses=[null,...entry.context.reads.map(record=>record.args)];
+  addresses.forEach((args,index)=>{
+    const label=args ? entry.context.reads[index-1].label || [args.kind || args.collection,args.id || args.query,args.revisionId,
+      args.offset ? 'offset '+args.offset : ''].filter(Boolean).join(' · ') : 'Selected '+(entry.targetKind || 'project overview');
+    const source=el('details','mode-source');
+    source.append(el('summary','',label));
+    let loading=false;
+    source.ontoggle=async ()=>{
+      if (!source.open || loading) return;
+      loading=true;
+      source.querySelector('.source-preview')?.remove();
+      const preview=el('div','source-preview','Loading source…');
+      preview.setAttribute('role','status');
+      source.append(preview);
+      try {
+        const result=await api('/api/mode-agent/source',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({storyId:project.id,entryId:entry.id,index})});
+        preview.replaceChildren(sourceContent(result.source));
+      } catch(error) {preview.textContent=error.message;}
+      finally {loading=false;}
+    };
+    container.append(source);
+  });
+  return container;
+}
+
+function renderModeAgentTranscript(project) {
+  if (projectMode(project) === 'unsupported' || visualProjectId) return;
+  const box = $('#messages'), list = $('#messageList');
+  const history = project.modeAgentHistory || [];
+  const request = modeAgentPending?.projectId === project.id ? modeAgentPending : undefined;
+  const previous = lastModeTranscript;
+  if (previous?.projectId === project.id && previous.history === history && previous.request === request &&
+      previous.busy === busy && list.dataset.modeTranscript === project.id) return;
+  const following = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const rows = [];
+  for (const entry of history) {
+    const {instruction,reply,proposal}=entry;
+    const authored = editorMessage('user',instruction);
+    const response = editorMessage('assistant',reply);
+    const body = response.querySelector('.message-body');
+    if (entry.context?.version===1) body.append(modeAnswerSources(project,entry));
+    if (proposal?.status === 'pending') {
+      const review = el('button','text-button','Review pending changes');
+      review.type = 'button';
+      review.disabled = busy;
+      review.onclick = ()=>reviewModeAgentProposal(project,proposal);
+      body.append(review);
+    } else if (proposal) {
+      body.append(el('p','form-note',proposal.status === 'approved' ? 'Changes applied.' : 'Proposal discarded.'));
+    }
+    rows.push(authored,response);
+  }
+  if (request) rows.push(editorMessage('user',request.instruction),editorMessage('assistant','Working…',true));
+  list.replaceChildren(...rows);
+  list.dataset.modeTranscript = project.id;
+  lastModeTranscript = {projectId:project.id,history,request,busy};
+  if (request || following && previous?.projectId === project.id) box.scrollTop = box.scrollHeight;
+}
+
+function reviewModeAgentProposal(project,proposal) {
+  let confirmation;
+  async function decide(decision,dialog,status,apply,discard) {
+    if (decision === 'approve' && confirmation && !confirmation.checked) {
+      status.hidden = false;
+      status.textContent = 'Confirm the citation or cross-reference removals before applying this revision.';
+      confirmation.focus();
+      return;
+    }
+    apply.disabled = discard.disabled = true;
+    status.hidden = false;
+    status.textContent = decision === 'approve' ? 'Saving changes…' : 'Discarding proposal…';
+    try {
+      await save();
+      await mergeServerLibrary({ifChanged:true});
+      if (dirty || current()?.id !== project.id) throw Error('Save this project before deciding on the proposal.');
+      const latest = current().modeAgentHistory?.find(entry=>entry.proposal?.id === proposal.id)?.proposal;
+      if (!sameValue(latest,proposal)) throw Error('The proposal changed or was already resolved. Reopen the review to continue.');
+      await api('/api/mode-agent/review',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({storyId:project.id,revision,proposalId:proposal.id,decision,
+          ...(decision === 'approve' && confirmation?.checked && {confirmReferenceRemovals:true})})});
+      await mergeServerLibrary();
+      dialog.close();
+    } catch (failure) {
+      status.textContent = failure.message;
+    } finally {
+      apply.disabled = discard.disabled = false;
+    }
+  }
+  const anchor = proposal.anchor;
+  const location = anchor?.title || anchor?.type || 'draft text';
+  const anchorExcerpt = anchor?.text.trim().slice(0,90);
+  const previews = proposal.edits.map(edit=>edit.operation !== 'insertAfter' ? {
+    title:edit.operation === 'replaceSpan' ? `Edit passage in ${location}` : `Edit ${location}`,
+    before:edit.before,after:edit.after,raw:edit.operation === 'replaceSpan'
+  } : {
+    title:`Insert ${edit.title || edit.type || 'draft text'}`,
+    detail:anchor ? `After ${location}${anchorExcerpt ? ` · “${anchorExcerpt}”` : ''}` : 'At the start of the draft',
+    before:'',after:edit.after
+  });
+  let notice;
+  if (projectMode(project)==='academic' && project.payload.latex) {
+    try {
+      const before=anchor?.text || '';
+      const changes=latexReferenceChanges(before,academicReplacement(before,proposal.edits));
+      for (const edit of proposal.edits) {
+        if (edit.operation==='insertAfter') changes.push(...latexReferenceChanges('',edit.after));
+      }
+      if (changes.length) {
+        notice=el('section','agent-revision-change');
+        notice.append(el('h3','','LaTeX citations and cross-references'));
+        if (proposal.referenceChangeReason) notice.append(el('p','form-note',proposal.referenceChangeReason));
+        const list=el('ul');
+        for (const {kind,key,delta} of changes) {
+          const count=Math.abs(delta);
+          list.append(el('li','',`${delta<0?'Remove':'Add'} ${count} ${kind==='citation'?'citation':'cross-reference'} ${count===1?'occurrence':'occurrences'} for ${key}`));
+        }
+        notice.append(list);
+        if (changes.some(change=>change.delta<0)) {
+          if (proposal.referenceChangeReason) {
+            const label=el('label');
+            confirmation=el('input');
+            confirmation.type='checkbox';
+            label.append(confirmation,document.createTextNode(' I approve these removals.'));
+            notice.append(label);
+          } else {
+            notice.append(el('p','form-note','Request a fresh proposal to review these removals.'));
+          }
+        }
+      }
+    } catch (error) {
+      notice=el('p','form-note',error.message);
+    }
+  }
+  showAgentRevision(previews,{
+    apply:(...args)=>decide('approve',...args),
+    discard:(...args)=>decide('reject',...args),
+    draftLabels:['Current text','Proposed text'],notice
+  });
+}
+
+async function submitModeComposer(project) {
+  if (storyView !== 'write' || mountedModeProject !== project.id || visualProjectId) return;
+  const field = $('#instruction');
+  const instruction = field.value.trim();
+  if (!instruction) return field.focus();
+  const mode = authorMode(project);
+  const requestDraftKey = draftKey(project.id,mode);
+  error();
+  if (mode === 'manual') {
+    if (!disposeMode?.insertText) return;
+    setBusy(true);
+    try {
+      if (await disposeMode.insertText(instruction) && getSession(requestDraftKey)?.trim() === instruction) {
+        setSession(requestDraftKey,'');
+        if (current()?.id === project.id && authorMode(project) === mode) field.value = '';
+      }
+    } catch (failure) {
+      if (current()?.id === project.id) error(failure.message);
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
+  if (!hasApiKey()) return showComposerConnectionWarning();
+  const model = writingModel(project,'agent');
+  if (!model) {
+    sceneModelPicker.focus();
+    return error('Choose an Agent model, then send again.');
+  }
+  const {targetId,targetKind} = modeTargets.get(project.id) || {};
+  modeAgentPending = {projectId:project.id,instruction};
+  setBusy(true);
+  try {
+    await save();
+    if (dirty || !state.projects.includes(project)) throw Error('Save the project before sending to Agent.');
+    await api('/api/mode-agent',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({storyId:project.id,revision,model,instruction,targetId,targetKind})});
+    if (getSession(requestDraftKey)?.trim() === instruction) setSession(requestDraftKey,'');
+    modeAgentPending = undefined;
+    await mergeServerLibrary();
+    if (current()?.id === project.id) $('#interactionStatus').textContent = 'A new Agent reply is ready.';
+  } catch (failure) {
+    if (current()?.id === project.id) error(failure.message);
+  } finally {
+    modeAgentPending = undefined;
+    setBusy(false);
+  }
+}
+
+function renderModeWorkspace(project) {
+  const mode = projectMode(project), narrative = mode === 'narrative';
+  const supported = mode !== 'unsupported';
+  if (visualProjectId && visualProjectId !== project.id) leaveVisuals();
+  const showingVisuals = visualProjectId === project.id;
+  const projectChanged = workspaceProjectId !== project.id;
+  if (projectChanged && workspaceProjectId !== undefined) {
+    storyView = selectedViews.get(project.id) || 'write';
+    updateViewUrl(storyView);
+    $('#messages').scrollTop = 0;
+  }
+  workspaceProjectId = project.id;
+  if (disposeMode && (narrative || mountedModeProject !== project.id)) {
+    disposeMode();
+    modeRoot.replaceChildren();
+    mountedModeProject = mountedModePayload = disposeMode = displayedModeView = undefined;
+  }
+  visualsTab.hidden = !supported;
+  visualsTab.setAttribute('aria-selected',String(showingVisuals));
+  visualsTab.tabIndex = showingVisuals ? 0 : -1;
+  $('.studio-navigation').hidden = !supported;
+  const available = new Set(availableStoryViews(project).map(([view])=>view));
+  for (const [name,tab,panel] of storyViews) {
+    const button = $(`#${tab}`), view = $(`#${panel}`);
+    const active = !showingVisuals && available.has(name) && name === storyView;
+    button.hidden = !available.has(name);
+    button.setAttribute('aria-selected',String(active));
+    button.tabIndex = active ? 0 : -1;
+    view.hidden = showingVisuals || !active;
+    view.toggleAttribute('data-mode-view',!narrative);
+  }
+  workspaceTools.setWritingView(!showingVisuals && supported && storyView === 'write',narrative);
+  const outline = narrative ? 'Chapters' : mode === 'academic' ? 'Sections' : 'Script outline';
+  $('#toggleStoryTurns').textContent = outline;
+  $('#storyTurnsHeading').textContent = outline;
+  $('#storyTurns').setAttribute('aria-label',narrative ? 'Jump to a turn' : 'Jump to draft content');
+  $('[data-workspace-divider="outline"]').setAttribute('aria-label',`Resize ${outline.toLowerCase()}`);
+  $('#storyFlowPanel').hidden = !narrative;
+  $('#sceneBoardTab span').textContent = narrative ? 'Scene board' : 'Organizer';
+  $('#sceneBoardTab').setAttribute('aria-label',narrative ? 'Scene board' : 'Organizer');
+  $('#sceneBoardTab').title = narrative ? 'Organize scenes and chapters'
+    : mode === 'academic' ? 'Organize sections and claims' : 'Organize acts and scenes';
+  const graphName=narrative ? 'Graph' : mode === 'academic' ? 'Argument' : 'Production';
+  const bookName=narrative ? 'Book' : mode === 'academic' ? 'Paper' : 'Script';
+  $('#graphTab span').textContent=graphName;
+  $('#graphTab').setAttribute('aria-label',graphName);
+  $('#bookTab span').textContent=bookName;
+  $('#bookTab').setAttribute('aria-label',narrative ? 'Book view' : bookName);
+  $('#bookJumpLabel').textContent=narrative ? 'Go to chapter' : mode === 'academic' ? 'Go to section' : 'Go to scene';
+  $('#graphTab').title = narrative ? 'Explore the cast and relationships'
+    : mode === 'academic' ? 'Explore claims, evidence, and links' : 'Explore scenes, cues, and production details';
+  $('#bookTab').title = narrative ? 'Read the story as a book'
+    : mode === 'academic' ? 'Read the paper' : 'Read the script';
+  $('#bookOutline').setAttribute('aria-label',narrative ? 'Jump to a chapter' : 'Jump to draft content');
+  $('#bookExportToggle').disabled = !narrative;
+  modeRoot.hidden = narrative || showingVisuals || storyView === 'history' && supported;
+  if (showingVisuals) return;
+  if (narrative) {
+    return;
+  }
+  if (!supported) {
+    $('#visualsWorkspace').after(modeRoot);
+    delete modeRoot.dataset.view;
+    modeRoot.replaceChildren(el('p','form-note','This project needs a newer version of Story Studio.'));
+    return;
+  }
+  refreshModeDraftTarget(project);
+  if (storyView === 'history') {
+    void timeMachine.refresh();
+    return;
+  }
+  const host = modeHosts[storyView];
+  if (modeRoot.parentElement !== host) host.prepend(modeRoot);
+  modeRoot.dataset.view = storyView;
+  if (storyView === 'book') {
+    $('#bookToolbar').hidden = false;
+    setBookExport(false);
+    $('#bookPages').removeAttribute('data-spread');
+    $('#bookPagination').hidden = true;
+    $('#bookSpreadExtent').hidden = true;
+  }
+  if (mountedModeProject === project.id && sameValue(mountedModePayload,project.payload)) {
+    if (displayedModeView !== storyView) disposeMode?.setView?.(storyView);
+  } else {
+    disposeMode?.();
+    mountedModeProject = project.id;
+    mountedModePayload = project.payload;
+    const mount = mode === 'academic' ? mountAcademic : mountTheatrical;
+    disposeMode = mount(modeRoot,{
+      project,view:storyView,initialTarget:modeTargets.get(project.id),saveReferenceCard,requestWritingProposal,
+      searchLibrary:query=>referenceLibrary.open(mode,query),
+      onNavigate:view=>showStoryView(view),
+      onTargetChange:target=>setModeTarget(project,target),
+      onAskAgent:target=>{
+        setSession(modeKey(project.id),'agent');
+        if (storyView !== 'write') showStoryView('write');
+        if (!['section','element'].includes(target.targetKind)) disposeMode?.clearTarget?.();
+        setModeTarget(project,target);
+        workspaceTools.setComposerOpen(true);
+        syncRoute();
+        $('#instruction').value = getSession(draftKey(project.id,'agent')) || '';
+        $('#instruction').focus({preventScroll:true});
+      },
+      async save(nextPayload) {
+        if (current()?.id !== project.id) throw Error('Reopen this project before saving.');
+        project.payload = nextPayload;
+        mountedModePayload = nextPayload;
+        markDirty(project);
+        await save();
+        if (dirty) throw Error('The changes could not be saved. Review the message above and try again.');
+        renderModeOutline(project);
+      }
+    });
+  }
+  displayedModeView = storyView;
+  renderModeOutline(project);
+  if (storyView === 'write') {
+    syncRoute();
+    renderModeAgentTranscript(project);
+  }
+}
+$('#closeProjectModes').onclick = ()=>modeDialog.close();
+for (const button of modeDialog.querySelectorAll('[data-project-mode]')) button.onclick = ()=>{
+  chosenProjectMode = button.dataset.projectMode;
+  if (chosenProjectMode === 'narrative') {
+    modeDialog.close();
+    openNarrativeSetup();
+    return;
+  }
+  modeDialog.querySelectorAll('[data-project-mode]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+  $('#modeMedium').hidden = chosenProjectMode !== 'theatrical';
+  modeProjectForm.hidden = false;
+  modeProjectForm.elements.title.focus();
+};
+modeProjectForm.onsubmit = async event=>{
+  event.preventDefault();
+  const title = modeProjectForm.elements.title.value.trim();
+  if (!title || !['academic','theatrical'].includes(chosenProjectMode)) return;
+  const payload = chosenProjectMode === 'theatrical' ? createTheatricalPayload(modeProjectForm.elements.medium.value) : {latex:latexEnvelope(title)};
+  const project = createModeProject(id(),title,chosenProjectMode,payload);
+  state.projects.push(project);
+  state.activeId = project.id;
+  const url = new URL(location.href);
+  url.searchParams.set('story',project.id);
+  url.searchParams.delete('view');
+  history.replaceState(null,'',url);
+  error();
+  markDirty(project);
+  const create = modeProjectForm.querySelector('button');
+  create.disabled = true;
+  await save();
+  create.disabled = false;
+  modeDialog.close();
+  render();
+};
+
+async function offerNewProject() {
   if (!state) return;
   if (settingsDraftChanged()) {
     $('#sidebar').close();
@@ -4087,6 +5036,15 @@ $('#newProject').onclick = async () => {
     alert('Your library has reached its story limit.');
     return;
   }
+  $('#sidebar').close();
+  modeProjectForm.reset();
+  modeProjectForm.hidden = true;
+  modeDialog.querySelectorAll('[data-project-mode]').forEach(button=>button.setAttribute('aria-pressed','false'));
+  modeDialog.showModal();
+}
+$('#newProject').onclick = offerNewProject;
+
+function openNarrativeSetup() {
   setupMessages = [];
   setupReviewedMessages = undefined;
   setupChat.reset();
@@ -4105,7 +5063,7 @@ $('#newProject').onclick = async () => {
   $('#sidebar').close();
   setupDialog.showModal();
   setupStep('choice');
-};
+}
 $('#closeSetup').onclick = () => setupDialog.close();
 setupDialog.addEventListener('close',() => {
   setupRequest?.abort();
@@ -4279,10 +5237,12 @@ setupReview.onsubmit = event => {
 $('#deleteProject').onclick = async () => {
   if (!state) return;
   const project = current();
+  const narrative = isNarrativeProject(project);
   storyActions.open = false;
   storyActions.querySelector('summary').focus();
   if (project.id === starterStoryId || !await confirmDanger(`Delete “${project.title}”?`,
-    'This permanently removes the story, its turns, and its character and relationship history from the library.', 'Delete story')) return;
+    narrative ? 'This permanently removes the story and its history from the library.'
+      : 'This permanently removes the project from your library.', 'Delete project')) return;
   state.projects = state.projects.filter(item => item.id !== project.id);
   pendingComposerEdits.delete(project.id);
   setSession(draftKey(project.id,'manual'),'');
@@ -4362,7 +5322,7 @@ function draftInputs() {
     }
   }
   const beforeTurn = cursorTurn(project);
-  if (beforeTurn !== undefined) return {project:openRouterSnapshot(project,project.messages),direction,mode:'insert',options:{...options,beforeTurn}};
+  if (beforeTurn !== undefined) return {project:openRouterSnapshot(project,project.messages,undefined,beforeTurn),direction,mode:'insert',options:{...options,beforeTurn}};
   const input = direction ? {project,direction,mode:'send'} : replyInput(project,'send',options);
   return {...input,project:openRouterSnapshot(input.project,input.project.messages,input.project.replyTime),options};
 }
@@ -4384,6 +5344,7 @@ function windowLabel(model) {
 const contextColors = {
   'Names and aliases':'#e6a9be', 'Character profiles':'#bc99e0', 'World and premise':'#95b2ed',
   'Writing notes':'#e7a774', 'Story graph':'#8ecbb3', 'Story history':'#7e9ed2', 'Recent story':'#7e9ed2',
+  'Earlier manuscript references':'#8ecbb3',
   'Agent history':'#d998a6', 'Setup history':'#d2b68a', 'Current direction':'#e4d092', 'Current request':'#e4d092',
   'Setup chat':'#bc99e0', 'Additional context':'#e7a774', 'Manuscript':'#8ecbb3',
   'Output reserve':'#86b9c0'
@@ -4443,9 +5404,15 @@ function composerContext(stage = 'writer') {
   const project = current();
   const mode = authorMode(project);
   if (mode === 'manual' && !composerEdit) {
-    return {heading:'Context',summary:'Context · no model call',parts:[],limits:'Manual prose is saved directly to the manuscript.'};
+    return {heading:'Context',summary:'Context · no model call',parts:[],limits:'Manual writing is saved directly to the draft.'};
   }
   const writer = writingModel(project,mode);
+  if (!isNarrativeProject(project)) {
+    const target = modeTargets.get(project.id);
+    return {heading:'Agent context',modelName:writer && modelName(writer),parts:[],
+      summary:target ? modeTargetLabel(target) : 'Project overview',
+      limits:'The Agent receives your instruction, selected project context, and a limited amount of recent conversation.'};
+  }
   const useContinuity = mode === 'story' && stage === 'continuity';
   const model = useContinuity ? selectedContinuityModel(project) : writer;
   if (composerEdit && (!composerEdit.canRegenerate || !model || !hasModelProvider(model))) {
@@ -4472,7 +5439,7 @@ function composerContext(stage = 'writer') {
       const input = draftInputs();
       details = continuityContext(input.project,input.direction,'',{model,mode:input.mode,
         sensitive:sensitiveDraft(project),suggest:['send','insert'].includes(input.mode) && project.graphUpdates !== false,beforeTurn:input.options.beforeTurn});
-    } else details = editorContext(project,$('#instruction').value,model,cursorTurn(project));
+    } else details = editorContext(project,$('#instruction').value,model,cursorTurn(project),cursorLens(project));
     limits = windowNote + ' Studio budgets ' + contextNumber.format(details.inputLimit) + ' input tokens and keeps the current story state when it drops older exchanges.'
       + (details.omitted ? ' ' + details.omitted + ' older exchanges omitted.' : '')
       + (useContinuity ? ' This preview includes the current direction. The generated prose and any tool results are added during the call.' : '');
@@ -4696,7 +5663,12 @@ storyDrawer.addEventListener('click', event => {
     if (state.projects.some(project=>project.id === requested.get('story'))) state.activeId = requested.get('story');
     render();
     const view = requested.get('view');
-    if (storyViews.some(([name])=>name === view)) showStoryView(view);
+    if (view === 'visuals') {
+      const previous = requested.get('returnView');
+      if (previous) showStoryView(previous);
+      await navigateStoryView(view);
+    }
+    else if (storyViews.some(([name])=>name === view)) showStoryView(view);
     else if (view === 'revision') workspaceTools.open('pacing',{focus:false});
     status('Saved locally');
     if (keyFailure) error(keyFailure);
@@ -4711,7 +5683,7 @@ storyDrawer.addEventListener('click', event => {
 let checkingUpdates = false;
 setInterval(()=>{ if (!document.hidden) void syncBackgroundReview(); },5000);
 setInterval(()=>{
-  if (!document.hidden && (storyView === 'book' || storyView === 'write')) void refreshArtwork();
+  if (!document.hidden && state && isNarrativeProject(current()) && (storyView === 'book' || storyView === 'write')) void refreshArtwork();
 },5000);
 setInterval(async () => {
   if (!state || document.hidden || checkingUpdates || dirty || pendingWrites || busy ||

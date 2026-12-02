@@ -3,7 +3,7 @@ import { castFields, getCast, graphSuggestions, migrateLegacyCast, relationshipT
 const requiredSections = ['cast', 'lore'];
 const sections = [...requiredSections,'notes'];
 const castKeys = new Set(['id', ...castFields]);
-const revisionKeys = new Set(['turn', ...sections]);
+const revisionKeys = new Set(['turn','opening', ...sections]);
 const validTurn = turn => Number.isSafeInteger(turn) && turn >= 0;
 const owns = (value, key) => Object.hasOwn(value, key);
 const copyCast = cast => cast.map(simpleCharacter).map(member => ({
@@ -30,6 +30,7 @@ export function normalizeGraphHistory(value) {
     if (Array.isArray(entry.cast)) entry.cast = entry.cast.map(simpleCharacter);
     if (!entry || Array.isArray(entry) || typeof entry !== 'object'
       || !validTurn(entry.turn) || entry.turn <= previousTurn
+      || (owns(entry,'opening') && (entry.opening !== true || index !== 0 || entry.turn !== 0))
       || Object.keys(entry).some(key => !revisionKeys.has(key))) {
       throw new TypeError('Graph history turns must be valid and strictly increasing.');
     }
@@ -39,7 +40,7 @@ export function normalizeGraphHistory(value) {
       throw new TypeError('Graph history must start with a complete version and record only nonempty changes.');
     }
     previousTurn = entry.turn;
-    const normalized = {turn:entry.turn};
+    const normalized = {turn:entry.turn,...(entry.opening && {opening:true})};
     for (const section of present) {
       if (section === 'cast' ? !validCastSnapshot(entry.cast) : typeof entry[section] !== 'string') {
         throw new TypeError('Graph history contains an invalid section.');
@@ -143,6 +144,7 @@ export function captureGraphVersion(project, turn) {
   const sameTurn = last?.turn === turn;
   const prior = sameTurn ? (turn > 0 ? readGraphVersion(project, turn - 1) : null) : current;
   const delta = {turn};
+  if (turn === 0 && !project.messages?.length) delta.opening = true;
   for (const section of sections) {
     if (!equal(prior?.[section], snapshot[section])) delta[section] = snapshot[section];
   }

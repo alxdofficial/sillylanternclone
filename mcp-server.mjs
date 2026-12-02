@@ -1,3 +1,4 @@
+import { isNarrativeProject } from './public/project-mode.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -85,7 +86,7 @@ async function readLibrary({conditional = false} = {}) {
 }
 
 function findStory(library, storyId) {
-  const project = library.projects.find(story => story.id === (storyId || library.activeId));
+  const project = library.projects.find(story => isNarrativeProject(story) && story.id === (storyId || library.activeId));
   if (!project) throw Error('Story not found. Call list_stories to see the available stories.');
   return project;
 }
@@ -237,7 +238,8 @@ tool('list_stories', {
   annotations:{readOnlyHint:true, openWorldHint:false}
 }, async () => {
   const {library,revision} = await readLibrary();
-  return {activeStoryId:library.activeId, revision, stories:library.projects.map(project => ({
+  const stories = library.projects.filter(isNarrativeProject);
+  return {activeStoryId:stories.some(story=>story.id === library.activeId) ? library.activeId : null, revision, stories:stories.map(project => ({
     id:project.id,
     title:project.title
   }))};
@@ -290,7 +292,7 @@ tool('offer_story_directions', {
     await delay(Math.min(500,Math.max(0,deadline - Date.now())),undefined,{signal:extra?.signal});
     const current = await readLibrary({conditional:true});
     currentRevision = current.revision;
-    const project = current.library.projects.find(candidate=>candidate.id === storyId);
+    const project = current.library.projects.find(candidate=>isNarrativeProject(candidate) && candidate.id === storyId);
     const flow = project && activeStoryFlow(project);
     if (flow?.source !== 'mcp' || flow.afterTurn !== saved.afterTurn || flow.options.length !== options.length ||
         !flow.options.every((option,index)=>option.title === options[index].title && option.direction === options[index].direction &&
