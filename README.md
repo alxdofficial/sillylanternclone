@@ -1,6 +1,43 @@
 # Story Studio
 
-Story Studio is a local fiction-writing workspace with a manuscript, cast, and relationship timeline. Write and edit in the browser with Claude API, OpenAI API, or OpenRouter. **Book view** and **Graph** show the saved story. Optional MCP tools give external agents access to the same library.
+Story Studio is a local workspace for fiction, papers, and scripts. Write and edit in the browser with Claude API, OpenAI API, or OpenRouter. Optional MCP tools give external agents access to Narrative projects.
+
+
+## Writing modes
+
+Open **Menu → New project** to choose Narrative, Academic, or Theatrical. Existing stories open in Narrative. All modes share the same menu bar with **Write**, **Book view**, the organizer, **Time Machine**, **Graph**, and **Visuals**.
+
+- **Narrative** retains the manuscript and scene tools. Open **Story options → Voice profile** to add your own samples or answer an exercise. You choose which samples the Restyler can use. Select eligible prose and choose **Restyle selection** to review a proposed new take. You can ask for a sentence-level correction in that same proposal before applying it. Restyler uses the chosen Agent model.
+- **Academic** writes native sections in **Write → Draft** and reads them in **Book view**. Use **Write → Sources** to import LaTeX and BibTeX for reference. Review supported plain-prose LaTeX patches and export them as a modified copy. Use **Organizer** to order sections and claims. **Graph** holds the argument structure, claims, and evidence. Link a claim to an exact evidence revision, and review the link again when a result changes.
+- **Theatrical** writes typed screenplay or stage-play elements in **Write** and reads the formatted script in **Book view**. Use **Organizer** to move acts or scenes and record story order and read-through timing. **Graph** shows who speaks in each scene, linked production requirements, and cues. Stage projects link standby and GO to exact elements. Screenplays can import and export Fountain. Print scripts and cue sheets from the browser.
+
+In **Write**, use **Agent** to brainstorm or ask for revisions. Select a native section or script element to aim a request at it, or use **Ask Agent** on a record in Graph. The composer shows the current target. Agent replies are saved as turns. Open **Review pending changes** to compare the current text with the proposal. Choose **Review later** to leave the proposal on its turn. **Time Machine** compares and restores project content by section, claim, evidence record, script element, or cue. A restore keeps the conversation.
+
+Unfinished edits to Academic sections and script elements stay available while switching views or projects in the open page. Save the edit before reloading. If the saved text changes while you are editing, you can inspect the newer version before deciding whether to replace it.
+
+Open **Menu → Library** to browse 90 original Templates. Search works locally and supports purpose and form filters, typo recovery, and side-by-side comparison. Each Template shows an example, its purpose, and the underlying structure. Academic authors can save a graph and example as a private Template.
+
+Open **Visuals** from any mode. Create diagrams from recorded project data, edit labels and positions, and export SVG. An optional model can select and arrange existing nodes and links. In Narrative, place a saved diagram after a scene or use **Illustration and comics** for raster artwork. Completed images remain in the gallery if a later part of the job stops.
+
+The dedicated AI tools show which sources are sent to the model. Narrative checks viewpoint from a selected passage. Academic audits the selected claim against checked evidence revisions, and Theatrical proposes production items from the selected scene. Review those proposals where you ran the tool. Earlier-scene prose receives earlier canon. The general Narrative Agent has whole-book context for planning.
+
+The [writing-modes plan](WRITING-MODES-PLAN.md) describes the architecture, pilots, and future directions. The [Writing Agent context audit](WRITING-AGENT-CONTEXT-AUDIT.md) traces what each mode sends to the model and how the Agent recovers saved sources.
+
+### Academic LaTeX drafts
+
+New Academic projects store the manuscript as native LaTeX. Edit one section in Write or open **LaTeX document** to work on the complete source, import an existing UTF-8 `.tex` document, or download `main.tex`. Imported document structure and custom preamble are retained. Existing prose drafts can be converted in Write, which retains the section IDs used by claims and the argument graph. Imported reference sources remain in **Sources**.
+
+The Agent reads exact LaTeX and proposes edits to the selected section body for approval. It can inspect the document preamble on demand. Book provides a reading preview. Use the downloaded source with your LaTeX toolchain for complete typesetting and compilation.
+
+Open **Argument → Reader guide** to save what the audience knows, the paper's takeaway, and the question and goal for each section. When you select a section, the Academic Agent receives those notes, nearby manuscript order, and relevant argument and evidence links. It can read common LaTeX figure and table environments by label when it needs the exact source.
+
+### Working with Agent context
+
+In Narrative, choose **Before cursor** to write using facts established by that point. Use the transition scope to check the adjoining passage, or **Whole book** for editorial discussion of later events. In Academic, select a section or claim and link its evidence. Agent can open the cited revision, compare it with a later one, and show its sources beneath the reply. In Screenplay and Stage, select a line, cue, or requirement. Agent can find the line’s speaker, both ends of a cue, and the earlier state of a prop. Cue calls follow running script order. Prop continuity uses confirmed story order.
+
+An explicit Academic or script draft edit produces a proposal for review. If a source used for that proposal changes, ask for a fresh proposal. **Sources used** beneath a mode reply reopens its recorded reads. A specifically cited Academic evidence revision remains available after a newer revision is added. Older chat without source records stays visible to the writer.
+
+Agent chat runs one in-memory Pi Agent Core loop with Studio’s existing provider adapters. Large tool exchanges can be compacted into source addresses and read again on demand. The saved manuscript, evidence, graph, and proposal history supply the durable context. [Context by mode](MODE-CONTEXT-PLAN.md)
 
 ## Start on your Mac
 
@@ -8,7 +45,7 @@ Story Studio is a local fiction-writing workspace with a manuscript, cast, and r
 2. Double-click **Start Story Studio.command**. The launcher installs the locked npm dependencies and, if it needs Node.js, downloads a version for your Mac from nodejs.org and verifies its checksum. If macOS blocks the launcher, open Terminal in the app folder and run `zsh 'Start Story Studio.command'`.
 3. Leave the launcher window open while writing. It opens [Story Studio](http://127.0.0.1:4317/) in your browser. Press Control-C in Terminal to stop the server after saving your work.
 
-Setup needs internet access for the first download. Story Studio runs on Node.js 20 or later with npm and uses the MCP SDK, Zod, and fflate. You can also run `npm ci` followed by `npm start` if Node.js and npm are already installed. Manual writing works without a provider account.
+Setup needs internet access for the first download. Story Studio runs on Node.js 22.19 or later with npm and uses Pi Agent Core, the MCP SDK, Zod, and fflate. You can also run `npm ci` followed by `npm start` if Node.js and npm are already installed. Manual writing works without a provider account.
 
 You can ask your local agent to set it up for you.
 
@@ -18,7 +55,7 @@ You can ask your local agent to set it up for you.
 
 ## Try The Late Ferry
 
-New libraries open on **The Late Ferry**, a four-chapter harbor mystery with five cast members and seven scenes. An altered log keeps the last ferry at the dock with a medical courier waiting to cross. Find it under **Menu → Open demo**. Changes to the demo stay in memory and reset when you reload.
+Find three example projects under **Menu → Demos**. **The Late Ferry** is a five-chapter mystery with a cast graph, artwork, saved reviews, and a concluding harbor hearing. Its changes reset on reload. **Listening on a Battery Budget** is a complete Academic worked example with native LaTeX, an argument graph, versioned evidence, three figures, and a four-page typeset PDF. The paper labels its data as illustrative. **The Last Light in the Hall** is an eight-scene stage play in two acts with a cue sheet, timing coverage, and a prop tracked through its handoffs. The Academic and stage demos are copied to your library on first open, so you can edit them and return later.
 
 1. Open **Book view** for the four chapters and the illustration in Chapter 1. Try **Dark** (charcoal), **Paper**, or **Sepia**. **Write** shows each chapter divider, the original directions, and an Agent exchange that added a standing writing note.
 2. Open **Scene board** to see each scene’s POV, summary, and revision status. In **Time Machine**, the two most recent saved versions show the closing paragraph before and after an edit. **Compare scene drafts** also offers a named checkpoint of that scene.
@@ -38,13 +75,13 @@ Use **Chapters** and **Writing tools** to open or close the side panes. Drag the
 
 Write shows author inputs alongside the prose. To show them in Graph, check **Show author directions in Graph** in **Settings** and click **Save settings**. Use the chapter outline to jump to a scene or the down arrow to return to the most recent turn. Turn actions follow the top of the current turn as you scroll. You can edit any prose turn and the latest author direction. For a direction with a paired reply, **Send** saves the edit and regenerates just that reply when an API artist is configured. **Save without rewriting** keeps the existing reply.
 
-In **Write**, click the plus at the end of the manuscript and choose **Add prose** to write or paste without a model. Set **AI context** to **Explicit**, **Unverified**, or **Verified non-explicit**, then click **Save prose**. General AI context includes prose you verify as non-explicit. You can review a saved turn in **Write → ⋯ → Time and context**. The same menu has branching and rewind.
+In **Write**, choose **Manual prose** in the composer to write or paste without a model. Set **AI context** to **Explicit**, **Unverified**, or **Verified non-explicit**, then click **Save prose**. General AI context includes prose you verify as non-explicit. You can review a saved turn in **Write → ⋯ → Time and context**. The same menu has branching and rewind.
 
 To add your own OpenRouter model, choose **Manage custom models…** in the **Prose artist** menu and enter its `author/model` ID. User-added models appear in the writer picker and setup chat. Use the same menu to remove them.
 
 ## Write at an earlier scene
 
-In **Write**, click **Set manuscript cursor** or click a handle before a scene. Drag the handle to a nearby scene or use the Up and Down arrow keys while it has focus. The composer names the insertion point, and the manuscript marks the scenes whose excerpts will go into context. **Return to end** resumes normal continuation.
+In **Write**, click a divider between turns to move the writing cursor. The highlighted divider and triangle show where the composer is aimed. Drag the triangle to snap to another divider. The **+** opens **Move cursor** and **Add chapter divider**. A new chapter divider appears at the selected boundary immediately. Select **Manual prose** in the composer to write or paste prose directly at the cursor, or use **Prose** or **Agent** for AI-assisted work. **Return to end** resumes normal continuation.
 
 **Prose** inserts a new scene before the cursor. Its graph suggestions wait for review. **Agent** can discuss the selected area, update story state, or propose manuscript edits for approval. Targeted exchanges appear next to the marked scene. The model receives the whole-book story graph and up to two scene excerpts on each side of the cursor. Existing privacy labels still apply, and the Agent can read more eligible prose with its tools. Studio keeps stable story context ahead of the changing cursor and request to help providers reuse cached input.
 
@@ -53,6 +90,8 @@ In **Write**, click **Set manuscript cursor** or click a handle before a scene. 
 In **Write**, click **Suggest directions** next to **Get AI recommendations** to ask your selected continuity agent for three next beats. Open a suggestion for its full direction and any consequence the agent provided. Click **Use direction** to fill an empty composer, or choose **Insert at cursor** or **Replace draft** when it already contains text. Collapse **Story Flow** from its own header. Saved choices remain available when you reopen it. Sending a direction while an in-app offer is active asks for fresh suggestions after the scene. Each suggestion request uses the selected provider.
 
 ## Review a draft
+
+In an Academic project, use **Graph → Claims → AI evidence audit** to review selected evidence revisions. In a stage play or screenplay, **Graph → Breakdown → Suggest breakdown items** reviews a saved scene. Both tools send one page at a time to the model you select. If a request is interrupted, return to that claim or scene in the same browser tab and choose **Resume**. Completed batches survive a reload and resume with the original model. Changing the reviewed source starts a fresh review. **Discard saved audit** or **Discard saved breakdown** lets you choose a new model. Approve individual findings to add them to the project.
 
 Open **Writing tools** from **Write**. The reading pane shows only prose while the tools are open. Closing them brings back the conversations, Story Flow, and your composer draft. At desktop widths the prose stays beside the tool. In a narrow window, follow a citation or use **View in manuscript**, then use **Back to [tool]** to return to its results. Review tools start at **Whole book**. Use the scope picker to focus on one chapter or scene.
 
@@ -74,13 +113,13 @@ In **Write**, choose **Agent** to brainstorm, discuss the draft, or ask question
 
 ## Brainstorm a new story
 
-Under **Menu → New story**, choose **Set up manually** or **Brainstorm with a model**. The selected model reads the conversation, additional context, and any manuscript. If they exceed the model’s input budget, **Prepare setup draft** reads them in sections and combines structured notes for review. Choose **Prepare setup draft** to get the world, cast and relationships, review them, then click **Create story**.
+Under **Menu → New project → Narrative**, choose **Set up manually** or **Brainstorm with a model**. The selected model reads the conversation, additional context, and any manuscript. If they exceed the model’s input budget, **Prepare setup draft** reads them in sections and combines structured notes for review. Choose **Prepare setup draft** to get the world, cast and relationships, review them, then click **Create story**.
 
 ## Read and export the book
 
 Open **Book view** to read the manuscript. It includes manually saved prose and the selected take for each model reply. Author directions are available in **Write**.
 
-The first scene starts Chapter 1. In **Write**, hover over a line between turns to reveal the plus button. On a phone, tap the plus on the line. Choose **Add prose** to insert before the next scene or **Add chapter divider** to start a chapter there. The plus at the end starts a chapter with the next scene you save. **Remove divider** joins a chapter to the preceding one or cancels an upcoming chapter. You can also start a chapter at an existing scene from **Scene board → Edit details**.
+The first scene starts Chapter 1. In **Write**, hover over a line between turns to reveal the plus button. On a phone, tap the plus on the line. Choose **Move cursor** to target the next scene, or **Add chapter divider** to start a chapter there. The plus at the end starts a chapter with the next scene you save. **Remove divider** joins a chapter to the preceding one or cancels an upcoming chapter. You can also start a chapter at an existing scene from **Scene board → Edit details**.
 
 In **Book view**, use **Go to chapter** to jump between chapters. On a wide window, choose **Two pages** to read facing pages with **Previous** and **Next**. Choose **Export**, select the chapter range, and choose **Markdown**, **Word (.docx)**, or **AO3 HTML**. Word and AO3 exports preserve inline emphasis and recognized scene breaks. **Copy for AO3** copies formatted prose for the Rich Text editor, with an HTML download when clipboard access is unavailable. Use **Export history ZIP** separately to make a restorable library backup.
 
@@ -100,7 +139,7 @@ Generated artwork stays in the tool until you approve it. Drag it onto a prose s
 
 ## Import an existing story
 
-1. Choose **Menu → New story → Import an existing story**, or **Import a manuscript** in the setup chat. Paste the manuscript or choose a plain-text or Markdown file. The library has a 16 MB transfer limit.
+1. Choose **Menu → New project → Narrative → Import an existing story**, or **Import a manuscript** in the setup chat. Paste the manuscript or choose a plain-text or Markdown file. The library has a 16 MB transfer limit.
 2. Story Studio turns standalone chapter, turn and scene headings into native breaks. It also recognizes common Markdown scene dividers. Long passages are split locally at nearby paragraph or word boundaries. Existing chapter breaks take priority. For an unmarked story, review the suggested breaks or adjust them later in **Write** or **Scene board**.
 3. To prepare an AI setup draft, add notes or references in **Additional context**. Setup reviews your complete chat, reference notes, and manuscript. When it needs multiple requests, every source section is sent to the selected draft model for review. The preview shows a sample for your own inspection. It proposes cast, setting, and continuity fields for your review. The manuscript supplies the imported prose. For a completely local import, choose **Review without AI**.
 4. Review the draft and choose **Create story**. All original prose goes into a new story and appears in **Write** and **Book view**. The source headings are kept in Write and the library backup. Imported prose starts outside general model context until you review it as non-explicit. Eligible imported prose becomes early story turns. Setup chat and reference notes are also saved locally, with a separate review option to include them as early agent history.

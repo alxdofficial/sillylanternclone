@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createArtworkStore } from './artwork-store.mjs';
+import { createArtworkJobs } from './artwork-jobs.mjs';
 import { createStoryVersions } from './story-versions.mjs';
 import { createSpendLedger } from './provider-spend.mjs';
 
@@ -179,6 +180,7 @@ export function createHostedStorage({url,key,fetchImpl = fetch}) {
       library,records,
       spend:createSpendLedger(undefined,records),
       artwork:createArtworkStore(undefined,fileAccess('artwork')),
+      artworkJobs:createArtworkJobs(undefined,records),
       versions:createStoryVersions(undefined,fileAccess('versions'))
     };
   }

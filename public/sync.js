@@ -1,3 +1,4 @@
+import { isNarrativeProject } from './project-mode.js';
 // Three-way merge of the story library. The browser uses it when an agent (or another tab)
 // saved while the page had unsaved edits: base is the library the page last loaded or saved,
 // local is the page's library and server is the latest saved library.
@@ -116,6 +117,10 @@ function conflictsWithUpcomingChapter(base, revised, other) {
 }
 
 function mergeProject(base = {}, local, server) {
+  if (!isNarrativeProject(local) || !isNarrativeProject(server)) {
+    // Keep each mode's related units, links, and evidence in one conflict boundary.
+    return mergeFields(base,local,server);
+  }
   if (conflictsWithQueuedReply(base,local,server) || conflictsWithQueuedReply(base,server,local)) {
     return {conflicts:[`turn ${base.agentRequest.turnNumber} was changed while its reply was being written`]};
   }

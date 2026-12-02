@@ -1,0 +1,192 @@
+.theatrical-workspace {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(14px,3vw,36px);
+  color: var(--text);
+}
+
+.theatrical-header,.theatrical-actions,.theatrical-evidence,.theatrical-tool-nav {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+
+.theatrical-header {
+  justify-content:space-between;
+  align-items:flex-end;
+  border-bottom:1px solid var(--border);
+  padding-bottom:16px;
+  gap:16px;
+}
+
+.theatrical-header h2,.theatrical-workspace h3,.theatrical-workspace h4 {margin:0;}
+.theatrical-header h2 {font-size:clamp(21px, 3vw, 30px); overflow-wrap:anywhere;}
+.theatrical-medium,.theatrical-kind,.theatrical-note {
+  margin:0;
+  color:var(--muted);
+  font-size:.86rem;
+  overflow-wrap:anywhere;
+}
+.theatrical-medium {margin-bottom:3px;}
+.theatrical-status {min-height:1.3em; margin:8px 0; color:var(--muted);}
+.theatrical-status:empty { min-height:0; margin:0; }
+.theatrical-warning,.theatrical-error {color:#f7b2aa; overflow-wrap:anywhere;}
+.theatrical-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);
+  gap:clamp(14px,3vw,34px);
+  margin-top:16px;
+}
+.theatrical-script,.theatrical-sidebar {min-width:0;}
+.theatrical-script > .theatrical-actions { margin:12px 0; align-items:end; }
+.theatrical-field {display:grid; gap:4px; color:var(--muted); font-size:.86rem; min-width:0;}
+.theatrical-field label {margin:0; padding:0; color:var(--muted);}
+.theatrical-field :is(input,select,textarea) {
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  min-height:34px;
+  margin:0;
+  padding:6px 8px;
+  border:1px solid var(--control-border);
+  background:var(--page);
+  color:var(--text);
+}
+.theatrical-elements {
+  display:grid;
+  gap:1px;
+  background:var(--border);
+  border-block:1px solid var(--border);
+}
+.theatrical-elements > .theatrical-note {background:var(--page);padding:12px;}
+.theatrical-element {
+  display:grid;
+  background:var(--page);
+}
+.theatrical-element[data-script-type="scene"] .theatrical-element-text {font-weight:650;}
+.theatrical-element[data-script-type="act"] {border-block-start:2px solid var(--control-border);}
+.theatrical-element[data-script-type="speaker"] .theatrical-element-text {padding-inline-start:18%;font-weight:550;}
+.theatrical-element[data-script-type="dialogue"] .theatrical-element-text {padding-inline-start:12%;}
+.theatrical-element[data-script-type="parenthetical"] .theatrical-element-text {padding-inline-start:15%;}
+.theatrical-select-element {
+  display:grid;
+  grid-template-columns:minmax(80px,.24fr) minmax(0,1fr);
+  align-items:baseline;
+  gap:12px;
+  width:100%;
+  min-height:42px;
+  padding:8px 12px;
+  border:0;
+  border-inline-start:2px solid transparent;
+  background:transparent;
+  color:inherit;
+  text-align:start;
+}
+.theatrical-select-element:hover,.theatrical-select-element[aria-pressed="true"] {background:var(--rail);}
+.theatrical-select-element[aria-pressed="true"] {border-inline-start-color:var(--focus);}
+.theatrical-element-text {font-family:ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere;}
+.theatrical-editor {
+  display:grid;
+  gap:10px;
+  margin:0;
+  padding:12px 12px 14px;
+  background:var(--rail);
+}
+.theatrical-editor textarea {resize:vertical;}
+.theatrical-sidebar {
+  display:grid;
+  align-content:start;
+  gap:14px;
+  border-inline-start:1px solid var(--border);
+  padding-inline-start:clamp(14px,2vw,24px);
+}
+.theatrical-tool-nav { gap:4px; }
+.theatrical-tool-nav .button[aria-pressed="true"] {background:var(--selected);}
+.theatrical-form {display:grid; gap:10px;}
+.theatrical-form > button,.theatrical-sidebar > button {justify-self:start;}
+.theatrical-form > .theatrical-actions {align-items:end;}
+.theatrical-form > .theatrical-actions .theatrical-field {flex:1 1 100px;}
+.theatrical-record,.theatrical-finding {
+  display:grid;
+  gap:8px;
+  border-block-start:1px solid var(--border);
+  padding-block:12px;
+  overflow-wrap:anywhere;
+}
+.theatrical-evidence .text-button {min-height:32px;padding:0;color:var(--focus);}
+.theatrical-print-area {display:none;}
+
+@media (max-width:760px) {
+  .theatrical-grid {grid-template-columns:minmax(0,1fr);}
+  .theatrical-sidebar {border-inline-start:0; border-block-start:1px solid var(--border); padding:16px 0 0;}
+}
+@media (max-width:420px) {
+  .theatrical-select-element {grid-template-columns:minmax(0,1fr);gap:2px;}
+  .theatrical-header .button,.theatrical-workspace .text-button {min-height:44px;}
+}
+
+@media print {
+  body.theatrical-printing {
+    background:white;
+    color:#000;
+    font:12pt/1.35 'Courier New',monospace;
+    height:auto;
+    overflow:visible;
+  }
+  body.theatrical-printing > :not(.theatrical-print-area) {display:none !important;}
+  body.theatrical-printing > .theatrical-print-area {display:block; margin:12mm;}
+  .theatrical-print-area h1 {font:inherit; font-weight:bold; margin:0 0 2em;}
+  .theatrical-printed-script h2 {font:inherit; font-weight:bold; margin:1.5em 0 .7em; break-after:avoid-page;}
+  .theatrical-printed-script p {margin:0 0 .85em;}
+  .theatrical-printed-script :is(h2,p),.theatrical-printed-cues p {white-space:pre-wrap;overflow-wrap:anywhere;}
+  .theatrical-printed-script [data-script-type="speaker"] {margin:1em 0 .2em 38%;break-after:avoid-page;}
+  .theatrical-printed-script [data-script-type="dialogue"] {margin-inline:22% 18%;orphans:3;widows:3;}
+  .theatrical-printed-script [data-script-type="parenthetical"] {margin-inline:29% 18%;break-after:avoid-page;}
+  .theatrical-printed-script [data-script-type="transition"] {text-align:right;}
+  .theatrical-printed-cues {font-family:system-ui,sans-serif;}
+  .theatrical-printed-cues section {break-inside:avoid;}
+}
+
+.theatrical-workspace[data-mode-view]:not([data-mode-view="standalone"]) .theatrical-header {
+  align-items: center;
+  padding-block-end: 8px;
+}
+.theatrical-workspace[data-mode-view]:not([data-mode-view="standalone"]) .theatrical-header h2 { display: none; }
+.theatrical-workspace:is([data-mode-view="board"],[data-mode-view="graph"],[data-mode-view="book"]) .theatrical-header { display: none; }
+.theatrical-workspace[data-mode-view]:not([data-mode-view="standalone"]) .theatrical-grid { display: block; }
+.theatrical-workspace[data-mode-view="write"] .theatrical-script {
+  max-width: var(--writing-measure, 66ch);
+  margin-inline: auto;
+}
+.theatrical-workspace[data-mode-view="graph"] .theatrical-sidebar {
+  border: 0;
+  padding: 0;
+  max-width: 64rem;
+  margin-inline: auto;
+}
+.theatrical-workspace[data-mode-view="book"] .theatrical-grid > .theatrical-actions {
+  max-width: 860px;
+  margin: 0 auto 8px;
+  justify-content: end;
+}
+.theatrical-workspace[data-mode-view="book"] .theatrical-grid > .theatrical-actions button {
+  color: var(--book-ink);
+}
+
+.theatrical-review-group {
+  display: grid;
+  gap: 8px;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 14px;
+}
+.theatrical-review-group > :is(h3, p) { margin: 0; }
+.theatrical-review-group summary { cursor: pointer; }
+
+.production-record-form > summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent);
+}
+.production-record-form[open] > summary { margin-bottom: 10px; }
+.cue-anchor-copy { margin: 2px 0 4px; color: var(--text); font-size: .9rem; }

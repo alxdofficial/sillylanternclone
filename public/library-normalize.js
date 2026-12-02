@@ -1,3 +1,7 @@
+import { validateVisuals } from './visuals.js';
+import { validReferenceSkeletons } from './reference-library.js';
+import { isNarrativeProject } from './project-mode.js';
+import { validModeProject } from './mode-validation.js';
 import { normalizeAgentHistory, normalizeSetupHistory } from './agent-context.js';
 import { normalizeDraftCheckpoints } from './draft-comparison.js';
 import { normalizeGraphHistory } from './graph-history.js';
@@ -59,6 +63,13 @@ function normalizeTurn(turn, index) {
 }
 
 function normalizeProject(project, createId) {
+  if (project?.visuals !== undefined && !validateVisuals(project.visuals)) {
+    throw Error('This file contains invalid visual records.');
+  }
+  if (project && !isNarrativeProject(project)) {
+    if (project.id === starterStoryId || !validModeProject(project)) throw Error('This file contains an invalid writing project.');
+    return;
+  }
   if (!project || typeof project !== 'object' || !Array.isArray(project.messages)) {
     throw Error('A story in this file is missing its turns.');
   }
@@ -121,6 +132,9 @@ export function normalizeLibrary(data, createId = ()=>globalThis.crypto.randomUU
   if (!Array.isArray(data?.projects) || !data.projects.length || data.projects.length > maxLibraryStories + 1 ||
       data.projects.filter(project=>project?.id !== starterStoryId).length > maxLibraryStories) {
     throw Error('This file does not contain a story library.');
+  }
+  if (data.referenceSkeletons !== undefined && !validReferenceSkeletons(data.referenceSkeletons)) {
+    throw Error('This file has invalid Library skeletons.');
   }
   const library = structuredClone(data);
   library.projects.forEach(project=>normalizeProject(project,createId));

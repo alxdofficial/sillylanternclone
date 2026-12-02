@@ -83,7 +83,7 @@ function paragraphs(text) {
   return parts;
 }
 
-function matches(left,right) {
+export function matchingTextIndices(left,right) {
   const width = right.length + 1;
   const pairs = [];
   if (width * (left.length + 1) <= diffWorkLimit) {
@@ -129,7 +129,7 @@ function matches(left,right) {
 export function compareDraftParagraphs(current, source) {
   const left = paragraphs(current), right = paragraphs(source), rows = [];
   const separator = current.includes('\r\n') ? '\r\n\r\n' : '\n\n';
-  const anchors = matches(left,right);
+  const anchors = matchingTextIndices(left,right);
   let l = 0, r = 0;
   for (const [nextLeft,nextRight] of [...anchors,[left.length,right.length]]) {
     while (l < nextLeft || r < nextRight) {

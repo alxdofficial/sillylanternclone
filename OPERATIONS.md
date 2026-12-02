@@ -5,7 +5,7 @@ Start here if you are installing, updating, or troubleshooting Story Studio for 
 ## Start and verify
 
 1. Locate the existing Story Studio folder or clone [the repo](https://github.com/alxdofficial/sillylanternclone) if this is a fresh install. Run commands from that folder.
-2. Open **Start Story Studio.command**. From Terminal, run `zsh 'Start Story Studio.command'`. It finds or installs Node, installs the locked dependencies, and opens the browser. With Node 20+ and npm already available, `npm ci` followed by `npm start` also works.
+2. Open **Start Story Studio.command**. From Terminal, run `zsh 'Start Story Studio.command'`. It finds or installs Node, installs the locked dependencies, and opens the browser. With Node 22.19+ and npm already available, `npm ci` followed by `npm start` also works.
 3. Open [Story Studio](http://127.0.0.1:4317/) and check that the writing screen loads. With the default port, `curl -fsS -o /dev/null http://127.0.0.1:4317/` checks server availability without printing library data.
 4. Add provider keys in **Settings**. See [the provider and model guide](MODELS.md).
 

@@ -4,7 +4,7 @@ import { diagnosticError } from './diagnostics.mjs';
 import { continuityReader } from './continuity.mjs';
 import { buildAgentContext } from './public/agent-context.js';
 import { continuityModel } from './public/models.js';
-import { clipEnds, graphSuggestions } from './public/prompt.js';
+import { clipEnds, graphSuggestions, narrativeBookState } from './public/prompt.js';
 import { sceneIndex } from './public/revision.js';
 import { storyFlowConsequenceLimit, storyFlowDirectionLimit, storyFlowOptionCount, storyFlowTitleLimit, validStoryFlowOptions } from './public/story-flow.js';
 
@@ -41,8 +41,9 @@ export async function runStoryFlow(project,complete,{model = continuityModel,ins
       : {latestDirection:instruction.trim(),latestProse:prose.trim() || (ending ? clipEnds(ending.text,1200) : '')}),
     approvedUpdates:graphSuggestions(updates)
   });
-  const {messages,prefixLength,problem} = buildAgentContext(project,{system,request,model,outputLimit:storyFlowOutputLimit});
+  const source = narrativeBookState(project);
+  const {messages,prefixLength,problem} = buildAgentContext(source,{system,request,model,outputLimit:storyFlowOutputLimit});
   if (problem) throw diagnosticError('STORY_FLOW_CONTEXT_FULL',problem);
-  return await runAgentTask({messages,prefixLength,completions:complete,reads:[continuityReader(project)],action:directions,
+  return await runAgentTask({messages,prefixLength,completions:complete,reads:[continuityReader(source)],action:directions,
     code:'STORY_FLOW_NOT_OFFERED',failure:'The agent did not return usable Story Flow directions.'});
 }

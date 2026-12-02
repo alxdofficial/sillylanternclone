@@ -1,4 +1,5 @@
-import { compareDraftParagraphs } from './draft-comparison.js';
+import { isNarrativeProject, projectMode } from './project-mode.js';
+import { compareDraftParagraphs, matchingTextIndices } from './draft-comparison.js';
 import { starterStoryId } from './library.js';
 import { manuscriptChapters } from './scene-board.js';
 import { sameValue } from './sync.js';
@@ -6,6 +7,55 @@ import { sameValue } from './sync.js';
 const stamp = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'medium'});
 const storyFields = {title:'Title',premise:'Premise',lore:'World',notes:'Writing notes',cast:'Cast',
   relationships:'Relationships',plotEvents:'Plot events',revisionNotes:'Review annotations',sceneBoard:'Scene board'};
+
+const details = (...lines) => lines.filter(Boolean).join('\n\n');
+const modeRecords = {
+  academic:[
+    ['sections','Section',row=>row.title,row=>details(row.title,row.text),true],
+    ['claims','Claim',row=>row.text,row=>details(row.text,[row.kind,row.purpose].filter(Boolean).join(' · ')),true],
+    ['evidence','Evidence',row=>row.title,row=>details(row.title,...row.revisions.map(rev=>details(rev.locator,rev.value,rev.scope)))],
+    ['links','Evidence link',(row,p)=>p.evidence?.find(item=>item.id===row.evidenceId)?.title,
+      (row,p)=>details(row.relation,p.claims?.find(item=>item.id===row.claimId)?.text,
+        p.evidence?.find(item=>item.id===row.evidenceId)?.revisions.find(rev=>rev.id===row.revisionId)?.locator,row.warrant,row.quote)],
+    ['files','Source',row=>row.name,row=>row.text],
+    ['graph.nodes','Argument node',row=>row.text,row=>details(row.kind,row.text)],
+    ['graph.edges','Argument link',row=>row.kind,(row,p)=>details(row.kind,
+      ...[row.from,row.to].map(id=>p.graph?.nodes.find(item=>item.id===id)?.text || id),row.text)]
+  ],
+  theatrical:[
+    ['elements','Script element',row=>row.text,row=>details(row.type,row.text),true],
+    ['requirements','Production item',row=>row.name,row=>details(row.name,row.category,row.notes,
+      row.expected && 'Expected · '+row.expected,row.result && 'Result · '+row.result,row.evidence?.quote || row.evidence?.text)],
+    ['cues','Cue',row=>details(row.department+' '+row.number),row=>details(row.description,
+      row.standby && 'Standby · '+(row.standby.quote || row.standby.text),row.go && 'GO · '+(row.go.quote || row.go.text))],
+    ['sceneDetails','Scene timing',(row,p)=>p.elements?.find(item=>item.id===row.id)?.text,
+      row=>details(row.storyOrder != null && 'Story order · '+row.storyOrder,row.shoot,
+        row.rough && 'Estimated seconds · '+row.rough.join('–'),
+        row.measured && 'Measured seconds · '+row.measured.seconds+' · '+row.measured.source)]
+  ]
+};
+
+export function changedModeRecords(before,after) {
+  const a = before.payload || {}, b = after.payload || {};
+  const rowsAt = (payload,path)=>path.split('.').reduce((value,key)=>value?.[key],payload) || [];
+  return (modeRecords[projectMode(after)] || []).flatMap(([path,kind,title,describe,ordered])=>{
+    const left = new Map(rowsAt(a,path).map(row=>[row.id,row]));
+    const right = new Map(rowsAt(b,path).map(row=>[row.id,row]));
+    const sharedOrder = (source,other)=>new Map([...source.keys()].filter(id=>other.has(id)).map((id,index)=>[id,index]));
+    const leftOrder = ordered && sharedOrder(left,right), rightOrder = ordered && sharedOrder(right,left);
+    return [...new Set([...right.keys(),...left.keys()])].flatMap(id=>{
+      const first = left.get(id), second = right.get(id);
+      const edited = !sameValue(first,second);
+      const moved = ordered && first && second && leftOrder.get(id) !== rightOrder.get(id);
+      if (!edited && !moved) return [];
+      const change = !first ? 'Added' : !second ? 'Removed' : moved ? (edited ? 'Edited and moved' : 'Moved') : 'Edited';
+      const name = (title(second || first,second ? b : a) || '').replace(/\s+/gu,' ').trim().slice(0,90);
+      return [{id:path+':'+id,label:[kind,name,change].filter(Boolean).join(' · '),change,
+        first:first ? describe(first,a) : '',second:second ? describe(second,b) : '',
+        ...(moved && {from:leftOrder.get(id)+1,to:rightOrder.get(id)+1})}];
+    });
+  });
+}
 
 export function changedScenes(before,after) {
   const scenes = project=>new Map(manuscriptChapters(project).flat().map(scene=>[scene.turn,scene]));
@@ -39,19 +89,49 @@ const field = (label,control)=>{
   return wrapper;
 };
 
-export function appendProseDiff(target,before,after,{foldContext = false} = {}) {
-  const rows = compareDraftParagraphs(before,after);
+// Spend one shared budget per comparison. Large imports retain the complete paragraph view.
+export function changedWordRuns(before,after,budget = {remaining:500000}) {
+  if (!before || !after || before.length + after.length > 24000 || budget.remaining <= 0) return;
+  const tokenize = text=>Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+|\s+|[^\s]/gu),match=>({text:match[0]}));
+  const left = tokenize(before), right = tokenize(after);
+  const work = (left.length + 1) * (right.length + 1);
+  if (work > 100000 || work > budget.remaining) return;
+  budget.remaining -= work;
+  const anchors = matchingTextIndices(left,right);
+  function runs(tokens,side) {
+    const matched = new Set(anchors.map(pair=>pair[side]));
+    const parts = [];
+    for (const [index,{text}] of tokens.entries()) {
+      const changed = !matched.has(index);
+      if (parts.at(-1)?.changed === changed) parts.at(-1).text += text;
+      else parts.push({text,changed});
+    }
+    return parts;
+  }
+  return [runs(left,0),runs(right,1)];
+}
+
+export function appendProseDiff(target,before,after,{foldContext = false,raw = false} = {}) {
+  const rows = raw ? [{before,after,equal:before===after}] : compareDraftParagraphs(before,after);
+  const budget = {remaining:500000};
+  const headings = target.querySelector('.history-diff-titles') || target.previousElementSibling;
+  const labels = headings?.matches('.history-diff-titles') ? [...headings.children].map(h=>h.textContent) : ['Earlier','Comparison'];
   const renderRow = pair=>{
+    const runs = !pair.equal && changedWordRuns(pair.before,pair.after,budget);
     const block = node('div','history-diff-row');
-    const cell = (text,mark,className)=>{
+    const cell = (text,mark,className,side)=>{
       const content = node('div',`history-diff-cell ${text && !pair.equal ? className : ''}`);
       const sign = node('span','history-diff-mark',text && !pair.equal ? mark : '');
       sign.setAttribute('aria-hidden','true');
       if (text && !pair.equal) content.append(node('span','sr-only',mark === '+' ? 'Added ' : 'Removed '));
-      content.append(sign,node('p','',text));
+      const passage = node('p');
+      if (runs) {
+        for (const part of runs[side]) passage.append(part.changed ? node(side ? 'ins' : 'del','',part.text) : part.text);
+      } else passage.textContent = text || '';
+      content.append(node('span','history-cell-label',pair.equal ? 'Unchanged' : labels[side]),sign,passage);
       return content;
     };
-    block.append(cell(pair.before,'−','history-removed'),cell(pair.after,'+','history-added'));
+    block.append(cell(pair.before,'−','history-removed',0),cell(pair.after,'+','history-added',1));
     return block;
   };
   for (let start = 0; start < rows.length;) {
@@ -78,7 +158,8 @@ export function createTimeMachine({root,getStory,readHistory,readVersion,restore
   rail.append(node('h3','','Saved versions'),versions);
   const heading = node('h2','','Time Machine');
   heading.tabIndex = -1;
-  header.append(heading,button('Compare scene drafts',()=>compareDrafts()));
+  const compareScenes = button('Compare scene drafts',()=>compareDrafts());
+  header.append(heading,compareScenes);
   const main = node('section','history-work');
   const controlRow = node('div','history-controls');
   const left = node('select'), right = node('select');
@@ -94,7 +175,7 @@ export function createTimeMachine({root,getStory,readHistory,readVersion,restore
   body.append(rail,main);
   root.replaceChildren(header,body);
 
-  let projectId, request = 0, history = [], cached = new Map(), selectedTurn;
+  let projectId, request = 0, history = [], cached = new Map(), selectedTurn, selectedRecord;
   const previousLabel = entry=>`${entry.label} · ${stamp.format(new Date(entry.createdAt))}`;
   function showStatus(message,loading = false) {
     status.textContent = message;
@@ -157,11 +238,19 @@ export function createTimeMachine({root,getStory,readHistory,readVersion,restore
 
   function renderDiff(before,after) {
     compare.replaceChildren();
-    const scenes = changedScenes(before,after);
-    const fields = Object.entries(storyFields).filter(([key])=>!sameValue(before[key],after[key]));
-    compare.append(node('p','history-change-summary',scenes.length || fields.length
-      ? [scenes.length ? `${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'} changed` : '',fields.map(([,label])=>label).join(', ')].filter(Boolean).join(' · ')
-      : 'No manuscript or story-state differences between these versions.'));
+    const narrative = isNarrativeProject(before) && isNarrativeProject(after);
+    const scenes = narrative ? changedScenes(before,after) : [];
+    const records = narrative ? [] : changedModeRecords(before,after);
+    const available = narrative ? storyFields : {title:'Title',visuals:'Visuals'};
+    const fieldBefore = narrative ? before : {...before,format:before.payload?.medium,structure:before.payload?.graph?.template};
+    const fieldAfter = narrative ? after : {...after,format:after.payload?.medium,structure:after.payload?.graph?.template};
+    if (!narrative) Object.assign(available,{format:'Script format',structure:'Argument structure'});
+    const fields = Object.entries(available).filter(([key])=>!sameValue(fieldBefore[key],fieldAfter[key]));
+    compare.append(node('p','history-change-summary',scenes.length || records.length || fields.length
+      ? [scenes.length ? `${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'} changed` : '',
+        records.length ? `${records.length} ${records.length === 1 ? 'item' : 'items'} changed` : '',
+        fields.map(([,label])=>label).join(', ')].filter(Boolean).join(' · ')
+      : narrative ? 'No manuscript or story-state differences between these versions.' : 'No project differences between these versions.'));
     if (scenes.length) {
       const scene = node('select');
       scene.append(...scenes.map(entry=>new Option(entry.label,String(entry.turn))));
@@ -174,19 +263,36 @@ export function createTimeMachine({root,getStory,readHistory,readVersion,restore
       compare.append(field('Changed scene',scene),target);
       scene.onchange();
     }
+    if (records.length) {
+      const fieldControl = node('select');
+      fieldControl.append(...records.map(entry=>new Option(entry.label,entry.id)));
+      if (records.some(entry=>entry.id === selectedRecord)) fieldControl.value = selectedRecord;
+      const target = node('div','history-diff');
+      fieldControl.onchange = ()=>{
+        selectedRecord = fieldControl.value;
+        const entry = records.find(item=>item.id === selectedRecord);
+        const titles = node('div','history-diff-titles');
+        titles.append(node('h3','','Earlier'),node('h3','','Comparison'));
+        target.replaceChildren(titles);
+        if (entry.from) target.append(node('p','history-move form-note',`Relative position changed from ${entry.from} to ${entry.to}.`));
+        if (!sameValue(entry.first,entry.second)) appendProseDiff(target,entry.first,entry.second,{foldContext:true});
+        else if (entry.change === 'Edited') target.append(node('p','form-note','The source or its metadata changed.'));
+      };
+      compare.append(field('Changed item',fieldControl),target);
+      fieldControl.onchange();
+    }
     if (fields.length) {
       const changes = node('details','history-state-changes');
-      changes.append(node('summary','','Story state changes'));
+      changes.append(node('summary','',narrative ? 'Story state changes' : 'Project changes'));
       for (const [key,label] of fields) {
         const value = snapshot=>typeof snapshot[key] === 'string' ? snapshot[key] : JSON.stringify(snapshot[key],null,2) || '';
-        const row = node('div','history-diff-row');
-        for (const [mark,snapshot,kind] of [['−',before,'removed'],['+',after,'added']]) {
-          const cell = node('div',`history-diff-cell history-${kind}`);
-          const text = value(snapshot);
-          cell.append(node('span','history-diff-mark',mark),node('p','',text.length > 12000 ? text.slice(0,11999) + '…' : text || 'Empty'));
-          row.append(cell);
-        }
-        changes.append(node('h4','',label),row);
+        const excerpt = text=>text.length > 12000 ? text.slice(0,11999) + '…' : text;
+        const diff = node('div','history-diff');
+        const titles = node('div','history-diff-titles');
+        titles.append(node('h3','','Earlier'),node('h3','','Comparison'));
+        diff.append(titles);
+        appendProseDiff(diff,excerpt(value(fieldBefore)),excerpt(value(fieldAfter)),{foldContext:true});
+        changes.append(node('h4','',label),diff);
       }
       compare.append(changes);
     }
@@ -221,11 +327,13 @@ export function createTimeMachine({root,getStory,readHistory,readVersion,restore
   async function refresh() {
     const project = getStory();
     if (!project) return;
+    compareScenes.hidden = !isNarrativeProject(project);
     if (projectId !== project.id) {
       projectId = project.id;
       cached = new Map();
       history = [];
       selectedTurn = undefined;
+      selectedRecord = undefined;
       compare.replaceChildren();
       restore.hidden = true;
       renderOptions();

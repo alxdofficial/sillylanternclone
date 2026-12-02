@@ -53,3 +53,22 @@
 @media (max-width: 420px) {
   .history-controls { grid-template-columns: minmax(0,1fr); }
 }
+
+.history-cell-label { display: none; }
+.history-diff-cell { padding: 12px clamp(10px,1.5vw,20px); }
+.history-diff-cell p { font-size: 15px; line-height: 1.65; }
+.history-removed { background: rgb(179 77 95 / 9%); }
+.history-added { background: rgb(74 152 118 / 9%); }
+.history-diff-cell del { background: rgb(192 85 106 / 32%); text-decoration-color: #d6a2aa; }
+.history-diff-cell ins { background: rgb(74 152 118 / 32%); text-underline-offset: .18em; }
+#agentRevisionReview[open] { display: flex; flex-direction: column; overflow: hidden; }
+#agentRevisionReview .dialog-top { flex: none; }
+#agentRevisionReview .dialog-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#agentRevisionChanges { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#agentRevisionReview .dialog-actions { flex: none; flex-wrap: wrap; padding-block-start: 12px; margin-block-start: 10px; border-top: 1px solid var(--border); }
+.agent-revision-change > h3 { font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.agent-revision-change .history-diff-titles h3 { font-size: 13px; margin: 0; }
+@media (max-width: 760px) {
+  .history-cell-label { display: block; grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .history-diff-cell { row-gap: 3px; }
+}

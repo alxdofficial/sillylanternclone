@@ -2,6 +2,16 @@
 
 For current setup and controls, use the [README](README.md) and [MCP guide](MCP.md). The archival walkthroughs at the end retain the interface and model behavior observed at the time.
 
+## Three-mode Agent context
+
+The browser checks used separate temporary projects. Direct Claude Haiku answered a Narrative question at an earlier cursor without receiving the later secret. In Academic it read two evidence revisions, proposed an eight-percentage-point comparison, preserved the untested subgroup qualification, and saved the edit after approval. Changing a dependent source before approval returned a conflict. In Theatrical, direct Claude Haiku and OpenRouter Terra each inspected the cue and identified that standby followed GO in running script order. The retest distinguished moving a script trigger from changing story chronology.
+
+Scripted provider tests force compaction, verify the original request stays present, and reopen an exact source after its tool result has left the window. Simulated outages in Chromium exercised same-tab resume for a three-page breakdown and a seven-evidence audit. Editing the script invalidated the stale checkpoint. A 390 × 844 Chromium viewport check opened a cited source and verified its value and locator without horizontal page overflow.
+
+## Native LaTeX and expanded demos
+
+Using the built-in browser and isolated libraries, selected Claude Sonnet 5.5 through the direct Claude API. Added a fifth chapter through the Narrative composer, drafted eight stage scenes through Theatrical Agent, and generated the Academic paper through Academic Agent. Imported the completed paper with the LaTeX source editor, reviewed and applied a targeted Sonnet proposal, and verified that the rest of the source was unchanged. TeX Live compiled the final paper to four pages with three referenced figures, a results table, and references. Automated tests cover complete-source round trips, legacy conversion, reference preservation, and proposals that attempt to replace a LaTeX wrapper or remove an existing label.
+
 ## Reliability regression checks
 
 Use `npm test` on each branch from its own checkout. Agent approval fixtures exercise simultaneous requests, apply retries, rejection of conflicting decisions, and mixed prose and metadata previews from existing stories. Other fixtures check oversized provider replies, scoped graph context, corrupt version snapshots, and background analysis enrollment while the library is being read.

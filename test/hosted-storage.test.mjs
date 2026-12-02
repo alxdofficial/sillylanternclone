@@ -96,3 +96,18 @@ test('private versions and spend persist through a new account adapter',async ()
   assert.equal((await reopened.records.read('spend:2026-11-18')).value.entries[0].usd,0.1);
   assert.deepEqual(await account(second).versions.list('story'),[]);
 });
+
+test('artwork retries and status lookups share durable job state only within an account',async ()=>{
+  const {account,conflictOnce}=fixture();
+  const storyId='same-project-id', id='a0000000-0000-4000-8000-000000000013';
+  const job={id,kind:'illustration',status:'running',saved:0,fingerprint:'prepared'};
+  conflictOnce();
+  await account(first).artworkJobs.persist(storyId,job);
+  const reopened=account(first).artworkJobs;
+  assert.deepEqual(await reopened.read(storyId,id),job);
+  assert.deepEqual(await reopened.read(storyId,'latest'),job);
+  assert.equal(await account(second).artworkJobs.read(storyId,id),null);
+  assert.equal(await account(second).artworkJobs.read(storyId,'latest'),null);
+  await reopened.persist(storyId,{...job,status:'complete',saved:1});
+  assert.equal((await account(first).artworkJobs.read(storyId,'latest')).saved,1);
+});

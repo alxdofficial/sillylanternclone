@@ -63,6 +63,7 @@ test('direct providers draft and exchange native tool results without crossing c
       cast:[{name:'Ada',description:'The dock keeper.'}]};
     const edit = {changes:[{kind:'world',action:'append',text:'The pier has a lighthouse.'}],
       message:'Added the lighthouse.',historySafe:true};
+    const longReply = 'A lantern could keep the crew together. '.repeat(120).trim();
     const nativeFetch = globalThis.fetch;
     globalThis.fetch = async (url, options) => {
       const body = JSON.parse(options.body);
@@ -104,7 +105,18 @@ test('direct providers draft and exchange native tool results without crossing c
         const input = JSON.stringify(body.input);
         const feedback = body.input.at(-1);
         let result = edit;
-        if (input.includes('Insert a short dock scene.')) {
+        if (input.includes('Explore the lantern ending.')) {
+          if (!feedback.content.includes('Finish with the required edit_story_state tool.')) {
+            assert.ok(feedback.content.endsWith('Discussion only. Explore the lantern ending.'));
+            return Response.json({status:'completed',output:[
+              {type:'reasoning',id:'lantern-reasoning',summary:[],encrypted_content:'lantern-opaque'},
+              {type:'message',id:'lantern-text',role:'assistant',content:[{type:'output_text',text:longReply}]}]});
+          }
+          assert.equal(body.input.at(-3).encrypted_content,'lantern-opaque');
+          assert.equal(body.input.at(-2).id,'lantern-text');
+          assert.equal(body.input.at(-2).content[0].text,longReply);
+          result = {changes:[],message:longReply,historySafe:true};
+        } else if (input.includes('Insert a short dock scene.')) {
           result = {changes:[],manuscript:[{kind:'insert_scene',text:'A boat returned to the dock.'}],message:'A scene is ready to review.'};
         } else if (input.includes('Local-only example.')) {
           result = {changes:[],message:'No story changes.',historySafe:false};
@@ -198,7 +210,9 @@ test('direct providers draft and exchange native tool results without crossing c
       instruction:'Local-only example.'},'/api/story-edits');
     assert.equal(privateEdit.status,200);
     const afterPrivate = (await (await fetch(origin+'/api/state')).json()).projects.find(story=>story.id === activeId);
-    assert.deepEqual(afterPrivate.agentHistory.at(-1),{afterTurn:original.messages.at(-1)?.turnNumber ?? original.messages.length,request:'Local-only example.',
+    const {scopeRevision,...privateEntry}=afterPrivate.agentHistory.at(-1);
+    assert.match(scopeRevision,/^[a-f0-9]{64}$/u);
+    assert.deepEqual(privateEntry,{afterTurn:original.messages.at(-1)?.turnNumber ?? original.messages.length,request:'Local-only example.',
       message:'No story changes.',count:0,historySafe:false});
     assert.deepEqual(afterPrivate.messages,original.messages);
     const rejectedState = await fetch(origin+'/api/state');
@@ -242,6 +256,16 @@ test('direct providers draft and exchange native tool results without crossing c
     assert.equal((await application('dismiss')).status,409);
     const approved = (await (await fetch(origin+'/api/state')).json()).projects.find(story=>story.id === activeId);
     assert.equal(approved.messages.filter(message=>message.content === 'A boat returned to the dock.').length,1);
+
+    const beforeBrainstorm = await fetch(origin+'/api/state');
+    const brainstorm = await send({...openai,storyId:activeId,revision:beforeBrainstorm.headers.get('etag'),
+      instruction:'Discussion only. Explore the lantern ending.'},'/api/story-edits');
+    assert.equal(brainstorm.status,200);
+    const longReply = 'A lantern could keep the crew together. '.repeat(120).trim();
+    assert.deepEqual(await brainstorm.json(),{count:0,message:longReply});
+    const afterBrainstorm = (await (await fetch(origin+'/api/state')).json()).projects.find(story=>story.id === activeId);
+    assert.deepEqual(afterBrainstorm.messages,approved.messages);
+    assert.equal(afterBrainstorm.agentHistory.at(-1).message,longReply);
 
     const mismatched = await send({project,instruction:'Ring the bell.',...openai,model:claude.model});
     assert.equal(mismatched.status,400);

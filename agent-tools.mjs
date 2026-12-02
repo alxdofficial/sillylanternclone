@@ -1,17 +1,37 @@
+import { addAbortListener } from 'node:events';
 import { z } from 'zod';
 import { diagnosticError } from './diagnostics.mjs';
+
+// Honor unambiguous read-only turns even when a provider emits a write tool call.
+export function isDiscussionOnly(instruction) {
+  return /(?:^|[.!?]\s*)(?:discussion only|brainstorm(?:ing)? only|just brainstorm|no edits(?: please)?|(?:please )?(?:do not|don['’]t) (?:edit|change|modify) (?:anything|the (?:draft|manuscript|story)))(?=\s*(?:[.!?;:]|$))/iu.test(instruction.trim());
+}
 
 export function agentTool(name,description,schema,handle) {
   const {$schema, ...parameters} = z.toJSONSchema(schema,{target:'draft-7'});
   return {schema,handle,definition:{type:'function',function:{name,description,parameters}}};
 }
 
-export async function runAgentTask({messages,completions,action,reads = [],text,code,failure,prefixLength,onActionFeedback,roundLimit = ()=>4,retryMissingAction = false}) {
+async function handleTool(tool,args,signal) {
+  signal?.throwIfAborted();
+  if (!signal) return await tool.handle(args);
+  let subscription;
+  try {
+    return await Promise.race([
+      tool.handle(args,{signal}),
+      new Promise((_,reject)=>{ subscription = addAbortListener(signal,()=>reject(signal.reason)); })
+    ]);
+  } finally { subscription?.[Symbol.dispose](); }
+}
+
+export async function runAgentTask({messages,completions,action,reads = [],text,code,failure,prefixLength,onActionFeedback,roundLimit = ()=>4,retryMissingAction = false,repairInstruction,signal}) {
   const tools = [...reads,...(action ? [action] : [])].map(entry=>entry.definition);
   const finalName = action?.definition.function.name;
   let nudged = false;
   for (let round=0; round<roundLimit(); round++) {
+    signal?.throwIfAborted();
     const response = await completions(messages,tools,prefixLength);
+    signal?.throwIfAborted();
     if (text && typeof response?.text === 'string') return text(response);
     const calls = response?.tool_calls;
     if (calls === undefined || Array.isArray(calls) && !calls.length) {
@@ -19,7 +39,7 @@ export async function runAgentTask({messages,completions,action,reads = [],text,
       nudged = true;
       const reply = response?.content ?? response?.text;
       if (typeof reply === 'string' && reply.trim()) messages.push({role:'assistant',content:reply});
-      messages.push({role:'user',content:`Finish with the required ${finalName} tool. Include your reply in message. If you are only discussing the story, submit changes: [] with your reply.`});
+      messages.push({role:'user',content:repairInstruction || `Finish by calling ${finalName} once with the required fields.`});
       continue;
     }
     if (!Array.isArray(calls) || calls.length > 4) break;
@@ -44,7 +64,8 @@ export async function runAgentTask({messages,completions,action,reads = [],text,
       } else if (selected) {
         const parsed = selected.schema.safeParse(args);
         if (parsed.success) {
-          const outcome = selected.handle(parsed.data);
+          const outcome = await handleTool(selected,parsed.data,signal);
+          signal?.throwIfAborted();
           if (selected === action && Object.hasOwn(outcome,'value')) return outcome.value;
           result = selected === action ? outcome.feedback : outcome;
         } else {

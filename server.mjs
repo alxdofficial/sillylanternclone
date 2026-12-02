@@ -1,3 +1,13 @@
+import { modeChatRequest, modeReviewRequest, openModeSource, reviewModeProposal, runModeChat } from './mode-agent.mjs';
+import { z } from 'zod';
+import { createArtworkJobs, validArtworkRequestId } from './artwork-jobs.mjs';
+import { modeWritingRequest, prepareModeWritingTask, runModeWritingTask } from './mode-writing-tools.mjs';
+import { prepareNarrativeReview, runNarrativeReview } from './narrative-review.mjs';
+import { suggestDiagram } from './visual-suggestion.mjs';
+import { applyVisualProposal, visualFingerprint, visualSource, validateVisuals } from './public/visuals.js';
+import { validReferenceSkeletons } from './public/reference-library.js';
+import { isNarrativeProject, projectMode } from './public/project-mode.js';
+import { validModeProject } from './public/mode-validation.js';
 import http from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHostedAuth } from './hosted-auth.mjs';
@@ -9,7 +19,7 @@ import { homedir } from 'node:os';
 import { zipSync, strToU8 } from 'fflate';
 import { join, dirname, extname } from 'node:path';
 import { agentOutputLimit, canWriteSensitive, continuityModel, isAgentModel, isContinuityModel, isWriterModel, modelInputLimit, modelProvider, models, providerNames, proseOutputLimit, setupChatOutputLimit, setupDraftModel, setupDraftOutputLimit, usesSensitiveContinuity } from './public/models.js';
-import { buildWritingContext, manuscriptFocus, getCast, legacyCastFields, migrateLegacyCast, migrateStoryFields, validPlotEvents, storyTextFields, validCast, validRelationships, validSensitivity, isStoryTime, estimateContextTokens, nextTurnNumber } from './public/prompt.js';
+import { buildWritingContext, manuscriptFocus, narrativeLenses, getCast, legacyCastFields, migrateLegacyCast, migrateStoryFields, validPlotEvents, storyTextFields, validCast, validRelationships, validSensitivity, isStoryTime, estimateContextTokens, nextTurnNumber } from './public/prompt.js';
 import { libraryByteLimit, maxLibraryStories, starterStoryId, withoutStarter } from './public/library.js';
 import { createStarterStory, starterReview } from './examples/the-late-ferry.mjs';
 import { listStarterArtwork, listStarterVersions, readStarterArtwork, readStarterVersion } from './examples/the-late-ferry-extras.mjs';
@@ -37,6 +47,7 @@ import { artworkPlannerOutputLimit, generateArtwork } from './artwork-generation
 import { createStoryVersions } from './story-versions.mjs';
 import { planManuscriptTransition, transitionPlannerOutputLimit } from './manuscript-transition.mjs';
 import { atomicWrite } from './data-store-files.mjs';
+import { createRestylerHandler } from './restyler.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.STORY_STUDIO_DATA || join(homedir(),'Library','Application Support','Story Studio');
@@ -53,7 +64,7 @@ const runtimes = new Map();
 const state = () => requestScope.getStore()?.runtime ?? localRuntime;
 const stores = () => requestScope.getStore()?.storage ?? localStorage;
 const keyStore = () => requestScope.getStore()?.credentials ?? localCredentials;
-const localStorage = hosted ? null : {spend:createSpendLedger(dataDir),artwork:createArtworkStore(dataDir),versions:createStoryVersions(dataDir)};
+const localStorage = hosted ? null : {spend:createSpendLedger(dataDir),artwork:createArtworkStore(dataDir),versions:createStoryVersions(dataDir),artworkJobs:createArtworkJobs(dataDir)};
 const localCredentials = hosted ? null : createCredentialStore(dataDir);
 const statePath=join(dataDir,'library.json');
 const port=Number(process.env.PORT || 4317);
@@ -68,7 +79,19 @@ const apiEndpoints = new Set(['/api/state','/api/starter','/api/starter/reset','
 const foregroundEndpoints = new Set(['/api/generate','/api/story-edits','/api/story-flow','/api/setup','/api/revision']);
 apiEndpoints.add('/api/story-versions');
 apiEndpoints.add('/api/manuscript-transition');
+apiEndpoints.add('/api/restyler');
+for (const endpoint of ['/api/mode-agent','/api/mode-agent/review']) {
+  apiEndpoints.add(endpoint);
+  foregroundEndpoints.add(endpoint);
+}
+apiEndpoints.add('/api/mode-agent/source');
+apiEndpoints.add('/api/mode-writing-tools');
+apiEndpoints.add('/api/visual-proposal');
+apiEndpoints.add('/api/artwork/jobs');
 foregroundEndpoints.add('/api/manuscript-transition');
+foregroundEndpoints.add('/api/restyler');
+foregroundEndpoints.add('/api/mode-writing-tools');
+foregroundEndpoints.add('/api/visual-proposal');
 const methodNames = new Set(['GET','POST','PUT']);
 const modelIds = new Set(models.map(model => model.id));
 
@@ -144,6 +167,15 @@ function migrateLibrary(library) {
     throw diagnosticError('LIBRARY_DATA_INVALID','The saved library has an invalid story list.');
   }
   for (const project of library.projects) {
+    if (project.visuals !== undefined && !validateVisuals(project.visuals)) {
+      throw diagnosticError('LIBRARY_DATA_INVALID','A project contains invalid visual records.');
+    }
+    if (!isNarrativeProject(project)) {
+      if (project.id === starterStoryId || !validModeProject(project)) {
+        throw diagnosticError('LIBRARY_DATA_INVALID','The saved library has an invalid writing project.');
+      }
+      continue;
+    }
     migrateStoryFields(migrateLegacyCast(project));
     if (project.revisionNotes !== undefined) project.revisionNotes = normalizeRevisionNotes(project.revisionNotes);
     if (project.sceneBoard !== undefined) {
@@ -215,7 +247,11 @@ function updateState(operation) {
 
 function versionSnapshot(project) {
   const snapshot = structuredClone(project);
-  for (const field of ['agentRequest','agentEditRequest','agentNotice']) delete snapshot[field];
+  if (!isNarrativeProject(snapshot)) {
+    if (['academic','theatrical'].includes(projectMode(snapshot))) delete snapshot.modeAgentHistory;
+    return snapshot;
+  }
+  for (const field of ['agentRequest','agentEditRequest','agentNotice','restylerProfile','restylerReceipts']) delete snapshot[field];
   for (const entry of Array.isArray(snapshot.agentHistory) ? snapshot.agentHistory : []) {
     if (entry?.proposal) delete entry.proposal;
   }
@@ -227,7 +263,12 @@ function versionSnapshot(project) {
 }
 
 function versionLabel(previous, project) {
-  if (!previous) return 'Story created';
+  if (!previous) return isNarrativeProject(project) ? 'Story created' : 'Project created';
+  if (!isNarrativeProject(project)) {
+    if (JSON.stringify(previous.payload.sections)!==JSON.stringify(project.payload.sections)) return 'Revised manuscript sections';
+    if (JSON.stringify(previous.payload.elements)!==JSON.stringify(project.payload.elements)) return 'Revised script elements';
+    return 'Updated writing project';
+  }
   if (JSON.stringify(previous.sceneBoard?.chapters) !== JSON.stringify(project.sceneBoard?.chapters)) return 'Reordered manuscript';
   if (project.messages.length > previous.messages.length) return 'Added story turns';
   if (project.messages.length < previous.messages.length) return 'Removed story turns';
@@ -250,17 +291,24 @@ function saveState(value, expectedRevision, starterOnly, restoration) {
       saved.activeId = previous.activeId;
     }
     if (!starterOnly && revisionOf(previous) !== revisionOf(saved)) {
+      const before = new Map(previous.projects.map(project=>[project.id,project]));
+      for (const project of saved.projects) {
+        const older = before.get(project.id);
+        if (!older) continue;
+        if (projectMode(project) !== projectMode(older) || project.mode !== older.mode && !isNarrativeProject(project) ||
+            projectMode(older) === 'unsupported' && revisionOf(project) !== revisionOf(older)) return null;
+      }
       if (row) {
         if (!await stores().library.write(saved,row.revision)) return null;
       } else {
         await mkdir(dataDir, {recursive:true,mode:0o700});
         await atomicWrite(dataDir,'library.json',JSON.stringify(saved, null, 2));
       }
-      const before = new Map(previous.projects.map(project=>[project.id,project]));
       for (const project of saved.projects) {
         const older = before.get(project.id);
         if (older && revisionOf(older) === revisionOf(project)) continue;
         try {
+          if (older && !isNarrativeProject(project) && revisionOf(versionSnapshot(older))===revisionOf(versionSnapshot(project))) continue;
           if (older) await stores().versions.record(versionSnapshot(older),{label:'Before update'});
           const restoredFrom = restoration?.storyId === project.id ? restoration.versionId : undefined;
           await stores().versions.record(versionSnapshot(project),{label:restoredFrom ? 'Restored an earlier version' : versionLabel(older,project),restoredFrom});
@@ -300,7 +348,7 @@ async function body(req, limit = 2_000_000) {
 }
 
 const libraryLimit = libraryByteLimit;
-function validateState(s){return s && Array.isArray(s.projects) && s.projects.length<=maxLibraryStories+1 && s.projects.filter(p=>p?.id!==starterStoryId).length<=maxLibraryStories && new Set(s.projects.map(p=>p?.id)).size===s.projects.length && typeof s.activeId==='string' && s.projects.every(p=>p && typeof p.id==='string' && typeof p.title==='string' && (p.cast===undefined || validCast(p.cast)) && (p.relationships===undefined || validRelationships(p.relationships)) && (p.plotEvents===undefined || validPlotEvents(p.plotEvents)) && (p.sceneBoard===undefined || validSceneBoard(p.sceneBoard)) && (p.draftCheckpoints===undefined || validDraftCheckpoints(p.draftCheckpoints)) && (p.storyStartAt===undefined || isStoryTime(p.storyStartAt)) && (p.graphUpdates===undefined || typeof p.graphUpdates==='boolean') && (p.speakerId===undefined || typeof p.speakerId==='string') && [...storyTextFields,...legacyCastFields].every(k=>p[k]===undefined || typeof p[k]==='string') && ['lore','notes'].every(k=>typeof p[k]==='string') && Array.isArray(p.messages) && p.messages.every(m=>m && ['user','assistant'].includes(m.role) && typeof m.content==='string' && (m.standalone===undefined || m.role==='assistant' && m.standalone===true) && (m.sourcePrefix===undefined || typeof m.sourcePrefix==='string') && (m.speakerId===undefined || typeof m.speakerId==='string') && (m.speakerName===undefined || typeof m.speakerName==='string') && (m.excludeFromContext===undefined || typeof m.excludeFromContext==='boolean') && (m.contentSensitivity===undefined || validSensitivity(m.contentSensitivity)) && (m.storyTime===undefined || isStoryTime(m.storyTime)) && (m.continuityNeedsReview===undefined || m.role==='assistant' && m.continuityNeedsReview===true) && (m.alternativeSensitivities===undefined || Array.isArray(m.alternativeSensitivities) && m.alternativeSensitivities.length<=5000 && m.alternativeSensitivities.every(value=>value===null||validSensitivity(value)))));}
+function validateState(s){return s && (s.referenceSkeletons===undefined || validReferenceSkeletons(s.referenceSkeletons)) && Array.isArray(s.projects) && s.projects.length<=maxLibraryStories+1 && s.projects.filter(p=>p?.id!==starterStoryId).length<=maxLibraryStories && new Set(s.projects.map(p=>p?.id)).size===s.projects.length && typeof s.activeId==='string' && s.projects.every(p=>(p?.visuals === undefined || validateVisuals(p.visuals)) && (!isNarrativeProject(p) ? p?.id !== starterStoryId && validModeProject(p) : p && typeof p.id==='string' && typeof p.title==='string' && (p.cast===undefined || validCast(p.cast)) && (p.relationships===undefined || validRelationships(p.relationships)) && (p.plotEvents===undefined || validPlotEvents(p.plotEvents)) && (p.sceneBoard===undefined || validSceneBoard(p.sceneBoard)) && (p.draftCheckpoints===undefined || validDraftCheckpoints(p.draftCheckpoints)) && (p.storyStartAt===undefined || isStoryTime(p.storyStartAt)) && (p.graphUpdates===undefined || typeof p.graphUpdates==='boolean') && (p.speakerId===undefined || typeof p.speakerId==='string') && [...storyTextFields,...legacyCastFields].every(k=>p[k]===undefined || typeof p[k]==='string') && ['lore','notes'].every(k=>typeof p[k]==='string') && Array.isArray(p.messages) && p.messages.every(m=>m && ['user','assistant'].includes(m.role) && typeof m.content==='string' && (m.standalone===undefined || m.role==='assistant' && m.standalone===true) && (m.sourcePrefix===undefined || typeof m.sourcePrefix==='string') && (m.speakerId===undefined || typeof m.speakerId==='string') && (m.speakerName===undefined || typeof m.speakerName==='string') && (m.excludeFromContext===undefined || typeof m.excludeFromContext==='boolean') && (m.contentSensitivity===undefined || validSensitivity(m.contentSensitivity)) && (m.storyTime===undefined || isStoryTime(m.storyTime)) && (m.continuityNeedsReview===undefined || m.role==='assistant' && m.continuityNeedsReview===true) && (m.alternativeSensitivities===undefined || Array.isArray(m.alternativeSensitivities) && m.alternativeSensitivities.length<=5000 && m.alternativeSensitivities.every(value=>value===null||validSensitivity(value))))));}
 const apiStatusHints = {
   401:'Check your API key.',
   402:'Check your balance and key spending limit.',
@@ -327,7 +375,7 @@ async function providerResponseText(response, providerName) {
 }
 
 async function generateCompletion(messages, model, key, diagnostics, {
-  stage = 'prose', maxOutputTokens = proseOutputLimit(model), tools, signal, prefixLength
+  stage = 'prose', maxOutputTokens = proseOutputLimit(model), tools, signal, prefixLength, traceContent = !stage.startsWith('restyler-')
 } = {}) {
   if (stage !== 'prose' && estimateContextTokens(JSON.stringify({messages,tools})) >
       (prefixLength ? Math.min(agentBudget(model,maxOutputTokens).window * 0.97 - maxOutputTokens,modelInputLimit(model)) : agentBudget(model,maxOutputTokens).inputLimit)) {
@@ -336,7 +384,7 @@ async function generateCompletion(messages, model, key, diagnostics, {
   const provider = modelProvider(model);
   const providerName = providerNames[provider];
   const adapter = providerAdapters.get(provider);
-  const trace = traces.get(provider);
+  const trace = traceContent ? traces.get(provider) : ()=>{};
   const code = reason => provider.toUpperCase() + '_' + reason;
   const started = Date.now();
   const metadata = stage === 'metadata';
@@ -452,7 +500,10 @@ async function generateCompletion(messages, model, key, diagnostics, {
     throw diagnosticError(code('WRITING_DECLINED'),'The selected ' + providerName + ' model declined this direction.');
   }
   if (typeof text !== 'string' || !text.trim()) throw diagnosticError(code('EMPTY_REPLY'),providerName + ' returned no text for this request.');
-  return {text:text.trim(), truncated:finish === 'length'};
+  const reply = {text:text.trim(),truncated:finish === 'length'};
+  if (!tools?.length) return reply;
+  const {reasoning_details} = choice.message;
+  return rememberProviderOutput({...reply,...(reasoning_details ? {reasoning_details} : {})},result);
 }
 async function generateSetup(req,res,diagnostics) {
   const {mode,model,key:requestKey,messages,manuscript,context,provider = 'openrouter'} = await body(req,libraryLimit) || {};
@@ -494,14 +545,35 @@ async function generateSetup(req,res,diagnostics) {
     return json(res,error.status || 502,{error:error.diagnosticCode ? error.message : 'Story Studio could not prepare a setup reply.'});
   }
 }
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.pdf':'application/pdf','.png':'image/png'};
 const staticAssets = new Set([
+  '/inline-drafts.js','/project-mode.js','/project-demos.js','/stage-demo.js','/academic-demo-paper.js','/academic-demo.pdf','/mode-validation.js','/academic-latex.js','/academic.js','/academic.css','/theatrical.js','/theatrical.css',
+  '/reference-library.js','/writing-modes.css','/reading-and-library.css','/template-corpus.js','/template-search.js',
+  '/visuals.js','/visuals.css','/mode-writing.js','/writing-review-progress.js','/mode-documents.js',
+  '/restyler.js','/restyler.css',
+  '/academic-demo-figures/pipeline.png','/academic-demo-figures/power.png','/academic-demo-figures/outcomes.png',
   '/index.html','/app.js','/prompt.js','/models.js','/graph-history.js','/library.js','/library-normalize.js',
   '/manuscript.js','/agent-context.js','/model-picker.js','/story-flow.js','/display-names.js','/sync.js','/revision.js','/revision-view.js','/style.css',
   '/workspace.js','/workspace.css','/expanded-editor.js','/expanded-editor.css','/revision-signals.js','/revision-panels.css','/passage-selection.js',
   '/scene-board.js','/scene-board.css','/draft-comparison.js','/draft-comparison.css','/book-exports.js','/fflate.js',
   '/artwork-view.js','/artwork.css','/time-machine.js','/time-machine.css'
 ]);
+const restyle = createRestylerHandler({
+  load:getState,getRevision:liveRevision,
+  isNarrative:isNarrativeProject,
+  commit:(library,revision,storyId)=>saveState(library,revision,storyId === starterStoryId),
+  async completeFor(model,storyId,{signal,diagnostics}) {
+    if (!isAgentModel(model)) throw Object.assign(diagnosticError('RESTYLE_MODEL_INVALID','Choose a supported Agent model.'),{status:400});
+    const provider = modelProvider(model);
+    const [key] = await keyStore().keys([[provider]]);
+    if (!validKey(key)) throw Object.assign(diagnosticError('RESTYLE_KEY_REQUIRED',keyRequired(provider)),{status:400});
+    Object.assign(diagnostics,{storyRef:storyReference(storyId),provider,model});
+    const budget = AbortSignal.timeout(180_000);
+    const combined = signal ? AbortSignal.any([signal,budget]) : budget;
+    return ({messages,stage,tools,prefixLength,maxOutputTokens})=>generateCompletion(messages,model,key,diagnostics,
+      {stage,tools,prefixLength,maxOutputTokens,signal:combined});
+  }
+});
 function storyToolCompletion(model,key,diagnostics,stage,signal,maxOutputTokens = agentOutputLimit,{taskTimeout = true} = {}) {
   const budget = taskTimeout ? AbortSignal.timeout(300_000) : undefined;
   const combined = budget && signal ? AbortSignal.any([signal,budget]) : budget || signal;
@@ -516,7 +588,7 @@ function storyToolCompletion(model,key,diagnostics,stage,signal,maxOutputTokens 
 }
 
 async function generateStoryEdits(req,res,diagnostics) {
-  const {storyId,revision,model,key:requestKey,instruction,beforeTurn,provider = 'openrouter'} = await body(req,libraryLimit) || {};
+  const {storyId,revision,model,key:requestKey,instruction,beforeTurn,lens = 'before',provider = 'openrouter'} = await body(req,libraryLimit) || {};
   if (typeof storyId !== 'string' || typeof revision !== 'string' || !validStoryEditInstruction(instruction)) {
     return json(res,400,{error:'Enter a message for the agent.'});
   }
@@ -528,6 +600,8 @@ async function generateStoryEdits(req,res,diagnostics) {
   const index = library.projects.findIndex(item => item.id === storyId);
   if (index < 0) return json(res,404,{error:'Story not found.'});
   const project = structuredClone(library.projects[index]);
+  if (!isNarrativeProject(project)) return json(res,404,{error:'Narrative story not found.'});
+  if (!narrativeLenses.includes(lens)) return json(res,400,{error:'Choose an available narrative scope.'});
   if (beforeTurn !== undefined && !manuscriptFocus(project,beforeTurn)) return json(res,409,{error:'The manuscript cursor no longer points to a scene.'});
   if (project.agentHistory != null && !Array.isArray(project.agentHistory)) {
     return json(res,409,{error:'This story has invalid Agent history. Import a valid backup before editing.'});
@@ -535,7 +609,7 @@ async function generateStoryEdits(req,res,diagnostics) {
   Object.assign(diagnostics,{provider,mode:'story-edit',storyRef:storyReference(storyId),model});
   const signal = disconnectSignal(res);
   try {
-    const result = await runStoryEdit(project,instruction,storyToolCompletion(model,key,diagnostics,'story-edit',signal),model,beforeTurn);
+    const result = await runStoryEdit(project,instruction,storyToolCompletion(model,key,diagnostics,'story-edit',signal),model,beforeTurn,lens,signal);
     if (signal.aborted) return;
     delete project.agentEditRequest;
     library.projects[index] = project;
@@ -555,7 +629,7 @@ function flowCompletion(model,key,diagnostics,signal) {
 
 async function suggestStoryFlow(req,res,diagnostics) {
   const {project,agentModel = continuityModel,key:requestKey,sensitive = false,provider = 'openrouter'} = await body(req,libraryLimit) || {};
-  if (!validateState({activeId:project?.id,projects:[project]}) || typeof sensitive !== 'boolean'
+  if (!isNarrativeProject(project) || !validateState({activeId:project?.id,projects:[project]}) || typeof sensitive !== 'boolean'
       || !isContinuityModel(agentModel,sensitive) || modelProvider(agentModel) !== provider) {
     return json(res,400,{error:'Choose a supported continuity agent and story for Story Flow.'});
   }
@@ -588,7 +662,7 @@ async function runRevisionReview(req,res,diagnostics) {
   if (revision !== liveRevision(library)) return json(res,409,{error:'The library changed. Try reviewing the latest version.'});
   const project = library.projects.find(item=>item.id === storyId);
   const comparison = library.projects.find(item=>item.id === comparisonId);
-  if (!project || comparisonId && !comparison) return json(res,404,{error:'The selected story is no longer available.'});
+  if (!isNarrativeProject(project) || comparisonId && !isNarrativeProject(comparison)) return json(res,404,{error:'The selected story is no longer available.'});
   Object.assign(diagnostics,{provider,model,reviewKind:kind,storyRef:storyReference(storyId)});
   const signal = disconnectSignal(res);
   try {
@@ -614,13 +688,106 @@ function artworkStatus(project,entries) {
   return results.map(item=>({...item,url:item.url + '&account=' + encodeURIComponent(account)}));
 }
 
+const scopedRequest = z.strictObject({
+  storyId:z.string().min(1).max(200),revision:z.string().max(100),model:z.string().max(200),
+  task:z.literal('narrative-viewpoint'),selection:z.unknown()
+});
+const visualRequest = z.strictObject({storyId:z.string().min(1).max(200),revision:z.string().max(100),
+  model:z.string().max(200),kind:z.string().max(90),sourceHash:z.string().max(150)});
+
+async function routeModeChat(req,res,diagnostics,review) {
+  const parsed=(review ? modeReviewRequest : modeChatRequest).safeParse(await body(req,48000));
+  if (!parsed.success) return json(res,400,{error:'Check the Agent message, selection and project revision.'});
+  const input=parsed.data;
+  const library=await getState();
+  if (liveRevision(library)!==input.revision) return json(res,409,{error:'The project changed. Reload it before continuing.'});
+  const project=library.projects.find(item=>item.id===input.storyId);
+  if (!['academic','theatrical'].includes(projectMode(project))) return json(res,404,{error:'Writing project not found.'});
+  const signal=disconnectSignal(res);
+  try {
+    let entry;
+    if (review) entry=reviewModeProposal(project,input);
+    else {
+      const {model}=input;
+      if (!isAgentModel(model)) return json(res,400,{error:'Choose a supported Agent model.'});
+      const provider=modelProvider(model);
+      const [key]=await keyStore().keys([[provider]]);
+      if (!validKey(key)) return json(res,400,{error:keyRequired(provider)});
+      Object.assign(diagnostics,{storyRef:storyReference(project.id),model,provider});
+      const complete=async (messages,tools,prefixLength)=>{
+        if (liveRevision(await getState())!==input.revision)
+          throw Object.assign(Error('The project changed while the Agent was working. Send the request again on the current version.'),{status:409});
+        return generateCompletion(messages,model,key,diagnostics,{
+          stage:'mode-agent',tools,prefixLength,signal,maxOutputTokens:agentOutputLimit,traceContent:false});
+      };
+      entry=await runModeChat(project,input,complete,signal);
+      (project.modeAgentHistory ||= []).push(entry);
+    }
+    signal.throwIfAborted();
+    if (Buffer.byteLength(JSON.stringify(withoutStarter(library)))>libraryLimit) return json(res,400,{error:'The library has reached its storage limit.'});
+    const revision=await saveState(library,input.revision,false);
+    if (!revision) return json(res,409,{error:'The project changed before the Agent reply could be saved.'});
+    return json(res,200,{revision,entry});
+  } catch (failure) {
+    if (res.destroyed) return;
+    diagnostics.code=errorCode(failure,'MODE_AGENT_FAILED');
+    return json(res,failure.status || 502,{error:failure.status || failure.diagnosticCode ? failure.message : 'The Agent could not complete this request.'});
+  }
+}
+
+async function routeWritingProposal(req,res,diagnostics,visual) {
+  const raw = await body(req,12000);
+  const parsed = (visual ? visualRequest : raw?.task === 'narrative-viewpoint' ? scopedRequest : modeWritingRequest).safeParse(raw);
+  if (!parsed.success || !isAgentModel(parsed.data.model)) return json(res,400,{error:'Choose a valid source and supported model.'});
+  const input = parsed.data, {storyId,revision,model} = input;
+  const library = await getState();
+  const project = library.projects.find(item=>item.id === storyId);
+  if (!project || projectMode(project) === 'unsupported') return json(res,404,{error:'Project not found.'});
+  if (liveRevision(library) !== revision) return json(res,409,{error:'The project changed. Reopen the source before requesting a proposal.'});
+  if (input.task === 'narrative-viewpoint' && !isNarrativeProject(project)) return json(res,400,{error:'Choose a Narrative project.'});
+  const {task} = input;
+  const provider = modelProvider(model);
+  const [key] = await keyStore().keys([[provider]]);
+  if (!key) return json(res,400,{error:keyRequired(provider)});
+  const signal = AbortSignal.any([disconnectSignal(res),AbortSignal.timeout(90000)]);
+  Object.assign(diagnostics,{storyRef:storyReference(storyId),provider,model});
+  const complete = (messages,tools,prefixLength)=>generateCompletion(messages,model,key,diagnostics,{
+    stage:visual ? 'visual-proposal' : 'mode-writing-' + task,tools,maxOutputTokens:1800,signal,prefixLength,traceContent:false
+  });
+  try {
+    let result;
+    if (visual) {
+      const source = visualSource(project,input.kind);
+      if (!source?.nodes.length || visualFingerprint(source) !== input.sourceHash) return json(res,409,{error:'The visual source changed or is empty.'});
+      result = await suggestDiagram(source,applyVisualProposal,complete,signal);
+    } else if (task === 'narrative-viewpoint') {
+      result = await runNarrativeReview(prepareNarrativeReview(project,input.selection),complete,signal);
+    } else {
+      result = await runModeWritingTask(prepareModeWritingTask(project,task,input.selection),complete,signal);
+    }
+    if (liveRevision(await getState()) !== revision) return json(res,409,{error:'The source changed during the review. Reopen it and try again.'});
+    if (!res.destroyed) return json(res,200,result);
+  } catch (error) {
+    if (res.destroyed) return;
+    diagnostics.code = errorCode(error,'PROPOSAL_FAILED');
+    return json(res,error.status || (signal.aborted ? 504 : 502),
+      {error:error.diagnosticCode ? error.message : 'The model could not complete the proposal.'});
+  }
+}
+
 async function routeArtwork(req,res,url,diagnostics) {
   const input = req.method === 'GET' ? undefined : await body(req,20_000);
   const storyId = input?.storyId || url.searchParams.get('story');
   const library = await getState();
   const project = library.projects.find(item=>item.id === storyId);
-  if (!project) return json(res,404,{error:'Story not found.'});
+  if (!isNarrativeProject(project)) return json(res,404,{error:'Narrative story not found.'});
   const demo = storyId === starterStoryId;
+  const {artwork,artworkJobs,spend} = stores();
+  if (url.pathname === '/api/artwork/jobs' && req.method === 'GET') {
+    const job = demo ? null : await artworkJobs.read(storyId,'latest');
+    const status = job?.status === 'running' && !state().generatingArt.has(storyId) ? 'interrupted' : job?.status;
+    return json(res,200,job && {id:job.id,kind:job.kind,status,saved:job.saved});
+  }
   if (url.pathname === '/api/artwork/image' && req.method === 'GET') {
     const id = url.searchParams.get('id');
     const image = demo ? await readStarterArtwork(id) : await stores().artwork.file(storyId,id);
@@ -637,13 +804,26 @@ async function routeArtwork(req,res,url,diagnostics) {
   if (demo) return json(res,400,{error:'Branch the demo to keep artwork in your own story.'});
   if (req.method === 'PUT') {
     const {id,action,turn} = input || {};
-    if (action === 'place' && !sceneIndex(project).some(scene=>scene.turn === turn)) return json(res,400,{error:'Choose an existing prose scene.'});
-    const updated = await stores().artwork.update(storyId,id,{action,turn});
+    if (action === 'place') {
+      if (!sceneIndex(project).some(scene=>scene.turn === turn)) return json(res,400,{error:'Choose an existing prose scene.'});
+      const entry = artworkStatus(project,await artwork.list(storyId)).find(entry=>entry.id === id);
+      if (entry?.stale) return json(res,409,{error:'The source changed. Review or update the artwork before placing it.'});
+    }
+    const updated = await artwork.update(storyId,id,{action,turn});
     if (!updated) return json(res,404,{error:'Artwork not found.'});
     return json(res,200,artworkStatus(project,await stores().artwork.list(storyId)));
   }
   if (req.method !== 'POST' || !['reference','illustration','comic'].includes(input?.kind)) {
     return json(res,400,{error:'Choose a reference, illustration, or comic.'});
+  }
+  const jobId = input.requestId ?? randomUUID();
+  if (!validArtworkRequestId(jobId)) return json(res,400,{error:'Invalid artwork request ID.'});
+  const fingerprint = artworkJobs.fingerprint(input);
+  const existing = await artworkJobs.read(storyId,jobId);
+  if (existing) {
+    if (existing.fingerprint !== fingerprint) return json(res,409,{error:'This request ID belongs to a different visual.'});
+    if (existing.status === 'complete') return json(res,200,artworkStatus(project,await artwork.list(storyId)));
+    return json(res,409,{error:'This request already ran or is still running. Check saved artwork and job status before generating again.'});
   }
   if (input.revision !== liveRevision(library)) return json(res,409,{error:'The story changed. Reload the passage and try again.'});
   const {kind,model,ref} = input;
@@ -655,8 +835,14 @@ async function routeArtwork(req,res,url,diagnostics) {
   const passage = kind === 'reference' ? undefined : artworkPassage(project,ref);
   if (state().generatingArt.has(storyId)) return json(res,409,{error:'Artwork is already generating for this story.'});
   state().generatingArt.add(storyId);
-  const signal = disconnectSignal(res);
+  const signal = AbortSignal.timeout(360000);
+  let job = {id:jobId,kind,status:'running',saved:0,fingerprint};
+  let recorded = false;
   try {
+    const existing = await artworkJobs.read(storyId,jobId);
+    if (existing) return json(res,409,{error:'This request already ran. Check saved artwork before generating again.'});
+    await artworkJobs.persist(storyId,job);
+    recorded = true;
     diagnostics.storyRef = storyReference(storyId);
     const saved = await stores().artwork.list(storyId);
     const ready = artworkStatus(project,saved).filter(item=>item.kind === 'reference' && item.status === 'approved' && !item.stale);
@@ -667,15 +853,27 @@ async function routeArtwork(req,res,url,diagnostics) {
     await generateArtwork({kind,subject,passage:passage?.text,canon:artworkCanon(project,subject),
       style:typeof input.style === 'string' ? input.style : undefined,availableRefs,imageKey,signal,
       complete:({messages,tools})=>generateCompletion(messages,model,planKey,diagnostics,{
-        stage:'artwork-plan',maxOutputTokens:artworkPlannerOutputLimit,tools,signal
+        stage:'artwork-plan',maxOutputTokens:artworkPlannerOutputLimit,tools,signal,traceContent:false
       }),
-      onUsage:usage=>stores().spend.record(usage),
-      onImage:({image,...item})=>stores().artwork.put(storyId,[{...item,bytes:image,source:{
-        canonKey:artworkCanonKey(project,item.subject),...(passage ? {scene:passage.scene} : {})
-      }}])
+      onUsage:usage=>spend.record(usage),
+      onImage:async ({image,...item})=>{
+        const latest = (await getState()).projects.find(project=>project.id === storyId);
+        if (!isNarrativeProject(latest)) throw diagnosticError('ARTWORK_PROJECT_REMOVED','The project was removed during generation.');
+        await artwork.put(storyId,[{...item,bytes:image,source:{
+          canonKey:artworkCanonKey(project,item.subject),...(passage ? {scene:passage.scene} : {})
+        }}]);
+        job = {...job,saved:job.saved+1};
+        await artworkJobs.persist(storyId,job);
+      }
     });
-    const latest = (await getState()).projects.find(item=>item.id === storyId) || project;
-    return json(res,200,artworkStatus(latest,await stores().artwork.list(storyId)));
+    await artworkJobs.persist(storyId,{...job,status:'complete'});
+    if (res.destroyed) return;
+    const latest = (await getState()).projects.find(item=>item.id === storyId);
+    if (!isNarrativeProject(latest)) return json(res,404,{error:'The project was removed during generation.'});
+    return json(res,200,artworkStatus(latest,await artwork.list(storyId)));
+  } catch (error) {
+    if (recorded) await artworkJobs.persist(storyId,{...job,status:'interrupted'}).catch(()=>{});
+    if (!res.destroyed) throw error;
   } finally {
     state().generatingArt.delete(storyId);
   }
@@ -715,8 +913,17 @@ async function routeStoryVersions(req,res,url) {
   if (!snapshot) return json(res,404,{error:'Version not found.'});
   const previous = library.projects[index];
   const restored = versionSnapshot(snapshot);
-  // An older version can remove turns, but their IDs must never be reused.
-  restored.nextTurn = Math.max(nextTurnNumber(previous),nextTurnNumber(restored));
+  if (projectMode(previous) === 'unsupported' || projectMode(previous) !== projectMode(restored)) {
+    return json(res,409,{error:'This version belongs to a different or unsupported project mode.'});
+  }
+  if (isNarrativeProject(restored)) {
+    // An older version can remove turns, but their IDs must never be reused.
+    restored.nextTurn = Math.max(nextTurnNumber(previous),nextTurnNumber(restored));
+    for (const field of ['restylerProfile','restylerReceipts']) {
+      if (Object.hasOwn(previous,field)) restored[field] = previous[field];
+    }
+  }
+  if (!isNarrativeProject(restored) && previous.modeAgentHistory) restored.modeAgentHistory=previous.modeAgentHistory;
   library.projects[index] = restored;
   library.activeId = storyId;
   const saved = await saveState(migrateLibrary(library),revision,false,{storyId,versionId});
@@ -724,13 +931,27 @@ async function routeStoryVersions(req,res,url) {
 }
 
 async function routeRequest(req,res,url,diagnostics) {
-if (url.pathname === '/api/artwork' || url.pathname === '/api/artwork/image') return routeArtwork(req,res,url,diagnostics);
+if (req.method==='POST' && url.pathname==='/api/mode-agent/source') {
+  const {storyId,entryId,index}=await body(req,1024) || {};
+  if (typeof storyId!=='string' || typeof entryId!=='string' || !Number.isInteger(index) || index<0 || index>96)
+    return json(res,400,{error:'Choose a source from this reply.'});
+  const project=(await getState()).projects.find(item=>item.id===storyId);
+  if (!project || !['academic','theatrical'].includes(projectMode(project))) return json(res,404,{error:'Writing project not found.'});
+  try {return json(res,200,{source:openModeSource(project,entryId,index)});}
+  catch (failure) {return json(res,failure.status || 400,{error:failure.message});}
+}
+if (req.method === 'POST' && ['/api/mode-agent','/api/mode-agent/review'].includes(url.pathname)) {
+  return routeModeChat(req,res,diagnostics,url.pathname.endsWith('/review'));
+}
+if (url.pathname === '/api/mode-writing-tools' && req.method === 'POST') return routeWritingProposal(req,res,diagnostics,false);
+if (url.pathname === '/api/visual-proposal' && req.method === 'POST') return routeWritingProposal(req,res,diagnostics,true);
+if (url.pathname === '/api/artwork' || url.pathname === '/api/artwork/image' || url.pathname === '/api/artwork/jobs') return routeArtwork(req,res,url,diagnostics);
 if (url.pathname === '/api/story-versions') return routeStoryVersions(req,res,url);
 if (url.pathname === '/api/manuscript-transition' && req.method === 'POST') {
   const {storyId,turn,model,revision} = await body(req,4096) || {};
   const library = await getState();
   const project = library.projects.find(item=>item.id === storyId);
-  if (!project || !Number.isSafeInteger(turn) || !isAgentModel(model)) {
+  if (!isNarrativeProject(project) || !Number.isSafeInteger(turn) || !isAgentModel(model)) {
     return json(res,400,{error:'Choose a prose scene and a configured review model.'});
   }
   if (revision !== liveRevision(library)) return json(res,409,{error:'The story changed. Reopen the scene and try again.'});
@@ -752,7 +973,7 @@ if (url.pathname === '/api/writing-analysis') {
   const id = settings?.storyId || url.searchParams.get('story');
   const {starter,background} = state();
   const project = id === starterStoryId ? starter : await background.projectById(id);
-  if (!project) return json(res,404,{error:'The selected story is no longer available.'});
+  if (!isNarrativeProject(project)) return json(res,404,{error:'The selected story is no longer available.'});
   if (id === starterStoryId) return json(res,200,starterReview(project));
   if (settings) await background.configure(project,settings);
   const status = await background.status(project);
@@ -809,6 +1030,7 @@ if (url.pathname === '/api/export' && req.method === 'POST') {
   if (!library.projects.length) return json(res,400,{error:'Create a story before exporting. The demo is temporary.'});
   const files = {'library.json': strToU8(JSON.stringify(library, null, 2))};
   library.projects.forEach((project, index) => {
+    if (!isNarrativeProject(project)) return;
     const filename = project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim().slice(0, 80) || 'Story';
     const notes = [['Lore', project.lore], ['Opening premise', project.premise], ['Writing notes', project.notes]];
     const cast = getCast(project);
@@ -834,6 +1056,13 @@ if (url.pathname === '/api/export' && req.method === 'POST') {
   res.writeHead(200, {'content-type': 'application/zip', 'content-disposition': 'attachment; filename="story-studio-history.zip"', 'cache-control': 'no-store'});
   return res.end(Buffer.from(archive));
 }
+if (url.pathname === '/api/restyler' && req.method === 'POST') {
+  const input = await body(req,32_000);
+  const signal = disconnectSignal(res);
+  const result = await restyle(input,{signal,diagnostics});
+  if (!signal.aborted) return json(res,200,result);
+  return;
+}
 if (url.pathname === '/api/setup' && req.method === 'POST') return generateSetup(req,res,diagnostics);
 if (url.pathname === '/api/story-edits' && req.method === 'POST') return generateStoryEdits(req,res,diagnostics);
 if (url.pathname === '/api/story-edits' && req.method === 'PUT') {
@@ -844,7 +1073,7 @@ if (url.pathname === '/api/story-edits' && req.method === 'PUT') {
   const index = library.projects.findIndex(item=>item.id === storyId);
   if (index < 0) return json(res,404,{error:'Story not found.'});
   const story = library.projects[index];
-  if (!Array.isArray(story.agentHistory)) return json(res,404,{error:'This proposal is no longer pending.'});
+  if (!isNarrativeProject(story) || !Array.isArray(story.agentHistory)) return json(res,404,{error:'This proposal is no longer pending.'});
   const sendReceipt = project => {
     const history = project?.agentHistory;
     const receipt = Array.isArray(history) && history.find(item=>item?.proposalId === proposalId && item.resolution);
@@ -884,7 +1113,7 @@ if (url.pathname === '/api/story-flow' && req.method === 'POST') return suggestS
 if (url.pathname === '/api/revision' && req.method === 'POST') return runRevisionReview(req,res,diagnostics);
 if (url.pathname === '/api/generate' && req.method === 'POST') {
   const {project,instruction,provider,model,key:requestKey,mode='send',sensitive=false,agentModel=continuityModel,agentProvider=provider,agentKey:separateKey,flow=false,beforeTurn} = await body(req, libraryLimit) || {};
-  if (!validateState({activeId:project?.id,projects:[project]}) || typeof instruction !== 'string') {
+  if (!isNarrativeProject(project) || !validateState({activeId:project?.id,projects:[project]}) || typeof instruction !== 'string') {
     diagnostics.code = 'INVALID_STORY_REQUEST';
     return json(res,400,{error:'Invalid story request.'});
   }

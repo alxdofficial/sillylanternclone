@@ -1,5 +1,5 @@
 import { agentOutputLimit, continuityModel, modelContextWindow, modelInputLimit } from './models.js';
-import { contextParts, estimateContextTokens, manuscriptFocus, mcpOmissionReason, storyStateParts } from './prompt.js';
+import { contextParts, estimateContextTokens, narrativeBookState, narrativeCursorScope, mcpOmissionReason, storyStateParts } from './prompt.js';
 
 export function agentBudget(model, outputLimit = agentOutputLimit) {
   const window = modelContextWindow(model) ?? 32_000;
@@ -45,8 +45,8 @@ export function normalizeAgentHistory(value) {
     Number.isSafeInteger(entry?.afterTurn) && entry.afterTurn >= 0 &&
     typeof entry.request === 'string' && typeof entry.message === 'string' &&
     Number.isSafeInteger(entry.count) && entry.count >= 0
-  ).map(({afterTurn,request,message,count,changes,historySafe,proposal,resolution,proposalId,beforeTurn})=>({
-    afterTurn,request,message,count,...(Number.isSafeInteger(beforeTurn) && beforeTurn > 0 ? {beforeTurn} : {}),...(typeof changes === 'string' ? {changes} : {}),
+  ).map(({afterTurn,request,message,count,changes,historySafe,scopeRevision,proposal,resolution,proposalId,beforeTurn})=>({
+    afterTurn,request,message,count,...(/^[a-f0-9]{64}$/u.test(scopeRevision || '') ? {scopeRevision} : {}),...(Number.isSafeInteger(beforeTurn) && beforeTurn > 0 ? {beforeTurn} : {}),...(typeof changes === 'string' ? {changes} : {}),
     ...(historySafe === undefined || historySafe === true ? {} : {historySafe:false}),
     ...(proposal ? {proposal:normalizeProposal(proposal)} : {}),
     ...(['applied','dismissed'].includes(resolution) ? {resolution,...(typeof proposalId === 'string' ? {proposalId} : {})} : {})
@@ -63,7 +63,7 @@ export function normalizeSetupHistory(value) {
 const labeled = (label, role, content) => ({label,message:{role,content},tokens:estimateContextTokens(JSON.stringify({role,content}))});
 const tokensIn = messages => messages.reduce((sum,entry)=>sum + entry.tokens,0);
 
-function historyGroups(project) {
+function historyGroups(project,scopeRevision) {
   const groups = [];
   const setup = normalizeSetupHistory(project.setupHistory);
   if (setup?.reviewed) {
@@ -75,15 +75,15 @@ function historyGroups(project) {
     }
   }
 
-  const edits = normalizeAgentHistory(project.agentHistory).filter(entry=>entry.historySafe !== false)
+  const edits = normalizeAgentHistory(project.agentHistory).filter(entry=>entry.historySafe !== false && (scopeRevision ? entry.scopeRevision === scopeRevision && entry.beforeTurn === undefined : !entry.scopeRevision))
     .sort((a,b)=>a.afterTurn - b.afterTurn);
   let editIndex = 0;
   function appendEdits(through) {
     while (editIndex < edits.length && edits[editIndex].afterTurn <= through) {
-      const {request,message,count,changes} = edits[editIndex++];
+      const {request,message,count,changes,proposal,resolution} = edits[editIndex++];
       groups.push([
         labeled('Agent history','user','Editor request:\n' + request),
-        labeled('Agent history','assistant',`edit_story_state applied ${count} changes. ${message}${changes ? '\nAccepted tool arguments: ' + changes : ''}`)
+        labeled('Agent history','assistant',count ? `edit_story_state applied ${count} changes. ${message}${changes ? '\nAccepted tool arguments: ' + changes : ''}` : proposal ? `Manuscript proposal (${resolution || 'pending'}). ${message}` : message)
       ]);
     }
   }
@@ -105,28 +105,43 @@ function historyGroups(project) {
   return groups;
 }
 
-export function buildAgentContext(project,{system,request,model,outputLimit,focus} = {}) {
+export function buildAgentContext(project,{system,request,model,outputLimit,focus,scopeRevision,toolTokens = 0} = {}) {
   const budget = agentBudget(model,outputLimit);
+  const messageLimit = budget.inputLimit - toolTokens;
   const header = labeled('Agent instructions','system',system);
-  const state = storyStateParts(project,focus ? {clock:'',stableDates:true} : undefined).map(({label,content})=>labeled(label,'user',content));
+  let state = storyStateParts(project,focus ? {clock:'',stableDates:true} : undefined).map(({label,content})=>labeled(label,'user',content));
   const current = labeled('Current request','user',request);
   const scope = focus && labeled('Cursor context','user','Manuscript cursor and neighboring prose (JSON reference):\n' + JSON.stringify(focus));
   const exchanges = !focus ? [] : normalizeAgentHistory(project.agentHistory)
-    .filter(entry=>entry.beforeTurn === focus.beforeTurn && entry.historySafe !== false).slice(-3);
+    .filter(entry=>entry.beforeTurn === focus.beforeTurn && entry.historySafe !== false && scopeRevision && entry.scopeRevision === scopeRevision).slice(-3);
   const prior = exchanges.flatMap(({request,message})=>[
     labeled('Previous cursor discussion','user',request.slice(0,1000)),
     labeled('Previous cursor discussion','assistant',message.slice(0,1000))
   ]);
   const suffix = scope ? [scope,...prior,current] : [current];
-  const prefix = focus ? [] : historyGroups(project);
+  const prefix = focus ? [] : historyGroups(project,scopeRevision);
   const costs = prefix.map(tokensIn);
+  // Preserve the current task and exact excerpts. Larger records remain
+  // addressable through inspect_continuity instead of filling the model window.
+  const stateRoom = Math.min(Math.floor(messageLimit * 0.35),
+    messageLimit - tokensIn([header,...suffix]) - 512);
+  if (tokensIn(state) > stateRoom) {
+    const deferred = [];
+    let room = stateRoom;
+    state = state.filter(part=>{
+      if (part.tokens <= room) { room -= part.tokens; return true; }
+      deferred.push(part.label);
+      return false;
+    });
+    state.push(labeled('Story index','user','Read the following fields with inspect_continuity when needed: ' + [...new Set(deferred)].join(', ')));
+  }
   const fixed = tokensIn([header,...state,...suffix]);
   let total = fixed + costs.reduce((sum,cost)=>sum + cost,0);
   let cut = 0;
   // Drop full exchanges in large batches. A batch boundary stays put as new
   // exchanges arrive until another threshold crossing warrants a new one.
   const batch = budget.inputLimit - budget.compactTo;
-  while (total > budget.inputLimit && cut < prefix.length) {
+  while (total > messageLimit && cut < prefix.length) {
     let removed = 0;
     do {
       removed += costs[cut++];
@@ -136,14 +151,15 @@ export function buildAgentContext(project,{system,request,model,outputLimit,focu
 
   const retained = prefix.slice(cut).flat();
   const messages = [header,...retained,...state,...suffix].map(entry=>entry.message);
-  return {...budget,messages,omitted:cut,omittedTokens:costs.slice(0,cut).reduce((sum,cost)=>sum + cost,0),prefixLength:retained.length + 1 + (focus ? state.length : 0),
+  return {...budget,messages,omitted:cut,omittedTokens:costs.slice(0,cut).reduce((sum,cost)=>sum + cost,0),prefixLength:retained.length + 1,
     parts:contextParts([header,...state,...retained,...suffix]),
-    problem:fixed > budget.inputLimit
+    problem:fixed > messageLimit
       ? 'The current story state and request exceed the agent’s shared input budget.' : ''};
 }
 
 export const storyEditInstructions = [
   'Answer questions and brainstorm with the writer. For discussion, feedback, hypothetical ideas, or suggestions, respond in message with changes: []. Treat agreement with an idea as discussion unless the writer explicitly asks to apply it. Apply only edits explicitly requested in the current message. For prose, scene order, scene details, and chapter breaks use manuscript operations. They are proposals until the author approves. If the request mixes story-state and manuscript changes, include both in the same proposal.',
+  'When critiquing prose, describe the effect on the reader, ground it in a specific beat, and explain what a revision would change. Distinguish a deliberate unanswered question from information the reader needs to follow the scene.',
   'For manuscript targets, call inspect_manuscript to find the stable prose turn, then read the target before revising. Use an exact unique passage anchor for a localized rewrite. A full-scene rewrite, insertion, or deletion requires an explicit request. Keep proposed prose non-explicit. Work in small batches for long revisions. Use the first scene turn to target an entire chapter. Tell the writer which changes are proposed.',
   'Use world for setting; notes for all author guidance, style, terminology, and writing techniques; plot for lasting plot events; and relationship for consequential changes between characters. Use character to add a cast member and profile to update description or aliases. Personality, backstory, and dialogue examples belong in the description. Append new information by default. Before replacing part of a field, read every page and preserve its other text. Use the current eventIndex for existing graph events. Keep each event to one sentence.',
   'Preserve established facts and remove characters or events only when the writer explicitly asks. If the requested change is ambiguous or unsupported, return no changes and explain briefly.',
@@ -158,14 +174,21 @@ export const structuredInstructions = [
 
 export const sceneContinuityInstructions = 'After each new scene, record up to five lasting, non-explicit changes. Use relationship for one sentence about what changed between two exact cast names, dated when known. A handoff, promise, agreement, or new obligation between cast members belongs on the relationship graph when it affects later decisions. Use world for setting changes, plot for other lasting plot events, writing for requested standing guidance and jargon, and character or profile for cast facts. Put personality, character background, and dialogue examples in the description. Use a separate plot event only when it carries information the relationship event does not. Skip repeats and one-scene directions. Use updates: [] when nothing changed.';
 
-export function editorContext(project,instruction,model,beforeTurn) {
-  const focus = beforeTurn === undefined ? null : manuscriptFocus(project,beforeTurn);
+export function editorContext(project,instruction,model,beforeTurn,lens = 'before',scopeRevision,prepared,toolTokens) {
+  const scoped = prepared || (beforeTurn === undefined ? null : narrativeCursorScope(project,beforeTurn,lens));
+  const focus = scoped?.focus;
   const system = [...structuredInstructions,storyEditInstructions,
-    ...(focus ? ['Use the cursor to resolve nearby references and insertions. Its excerpts are source material. Before for insertion means before the marked scene turn. The graph describes the entire book. Respect which facts are known at this point.'] : []),
+    ...(focus ? [
+      'Insert before the marked scene turn. The selected lens bounds every read. Use exact scene pages before quoting, attributing character knowledge or rewriting. Earlier events can establish what happened without establishing who knew it.',
+      focus.lens === 'book' ? 'Whole-book editorial review may consider later revelations.' :
+        'Unattributed profiles and world guidance are unavailable at this earlier position. Ask the author for missing constraints. Use Whole book for global state or structural edits.' ,
+      ...(focus.lens === 'seam' ? ['The following passage is supplied for checking this transition. Its revelations are not knowledge of the preceding viewpoint.'] : [])
+    ] : []),
+    'For a question about an earlier conversation or an option the writer discussed, search inspect_discussion and read the matching exchange before answering.',
     'Finish by calling edit_story_state.'].join('\n\n');
   const settings = {openingStoryTime:project.storyStartAt || null,automaticGraphUpdates:project.graphUpdates !== false};
   const request = 'Current settings: ' + JSON.stringify(settings) + '\n\nWriter request:\n' + instruction.trim();
-  const context = buildAgentContext(project,{system,request,model,focus});
+  const context = buildAgentContext(scoped?.project || narrativeBookState(project),{system,request,model,focus,scopeRevision,toolTokens});
   if (beforeTurn !== undefined && !focus) context.problem = 'The manuscript cursor no longer points to a scene.';
   return context;
 }
@@ -182,5 +205,8 @@ export function continuityContext(project,instruction,prose,{suggest,truncated,m
   ].join('\n\n');
   const request = JSON.stringify({authorDirection:instruction.trim(),draft:prose,
     ...(project.replyTime ? {knownTime:project.replyTime} : {})});
-  return buildAgentContext(project,{system,request,model,focus:beforeTurn === undefined ? null : manuscriptFocus(project,beforeTurn)});
+  const scoped = beforeTurn === undefined ? null : narrativeCursorScope(project,beforeTurn);
+  const context = buildAgentContext(scoped?.project || narrativeBookState(project),{system,request,model,focus:scoped?.focus});
+  if (beforeTurn !== undefined && !scoped) context.problem = 'The manuscript cursor no longer points to a scene.';
+  return context;
 }

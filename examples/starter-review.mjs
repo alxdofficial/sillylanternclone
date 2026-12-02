@@ -13,7 +13,9 @@ const reviewExamples = {
     ['The radio check gives way to a harder question', 'The short radio turns establish why the tender is waiting. The courier’s request slows the scene enough to let Tomas weigh what he can tell the hospital.',
       [12,'Tomas could have said soon. It would have been easy, and kind for about a minute.']],
     ['A clear order turns waiting into movement', 'Two independent reports and a formal clearance build to Sam casting off. The change to physical action gives the long wait a definite end.',
-      [14,'Sam cast off the stern line and coiled it. The deck shivered as the engines took hold.']]
+      [14,'Sam cast off the stern line and coiled it. The deck shivered as the engines took hold.']],
+    ['The morning review slows down at the point of responsibility', 'The review turns on Lina declining to strike out a figure. Mae then makes the record easier to navigate without erasing the original.',
+      [16,"If the hold was wrong, the record should show exactly what I knew."]]
   ],
   themes:[
     ['Preserving what the next person needs to see', 'Lina first protects a physical trace for someone else to inspect. Later she and Mae preserve the original beside a signed correction so others can distinguish observation from judgment.',
@@ -23,7 +25,9 @@ const reviewExamples = {
     ['Evidence can agree without settling the question', 'Noor’s earlier log is a second record of 23:15. When the gauge is similar later that night, she records the new measurement separately so it cannot be mistaken for another record of the earlier tide.',
       [6,'Her own line for 23:15 read 3.1, timed and initialed.'],[10,'The two figures agreed closely, but one did not prove the other.']],
     ['A report others can act on', 'Lina gives the hold a time and reason for Tomas to acknowledge. When the courier asks about crossing, Tomas gives them a dated update they can relay to the hospital.',
-      [2,'Held, 23:42, signal and tide in question, courier aboard and informed.'],[12,"Tell them it's true as of 00:43"]]
+      [2,'Held, 23:42, signal and tide in question, courier aboard and informed.'],[12,"Tell them it's true as of 00:43"]],
+    ['Keeping a record intact', 'The opening indentation becomes evidence. The final chapter makes preservation an explicit choice, then returns to the mark in the paper.',
+      [2,'Anyone who looked later would see what she saw.'],[16,'one pale stroke in the grain of the paper.']]
   ],
   threads:[
     ['Will Mae sign the correction?', 'Mae reaches for the pen and stops. She follows through with Lina, on a separate sheet the two can stand behind.',

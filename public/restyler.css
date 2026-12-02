@@ -1,0 +1,35 @@
+.restyler-dialog {
+  width: min(780px, calc(100vw - 24px));
+}
+.restyler-dialog .restyle-checkbox {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.restyler-dialog .restyle-checkbox input {
+  margin: 0;
+  width: auto;
+}
+.restyle-sample {
+  min-width: 0;
+  margin: 16px 0;
+  border: 1px solid var(--border);
+}
+.restyle-sample-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.restyle-sample-actions label { margin: 0; }
+.restyle-sample-actions button { min-height: 42px; }
+.restyle-comparison { margin: 0; border: 1px solid var(--border); }
+.restyle-comparison h3, .restyle-purpose h3 { margin: 0 0 8px; font-size: 15px; }
+.restyle-comparison h3, .restyle-purpose p { margin: 0; }
+.restyle-purpose {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.restyle-purpose ol, .restyle-purpose ul { padding-inline-start: 20px; }
+.restyle-status { margin-top: 12px; }

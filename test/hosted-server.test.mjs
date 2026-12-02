@@ -23,6 +23,16 @@ async function startStudio(t,{google = false} = {}) {
     for await (const chunk of req) received.push(chunk);
     const text = Buffer.concat(received).toString();
     const data = text && req.headers['content-type'] === 'application/json' ? JSON.parse(text) : undefined;
+    if (url.pathname === '/fixture-provider') {
+      assert.ok(data.tools.some(tool=>tool.function.name==='respond_mode_agent'));
+      const loaded = data.messages.some(message=>message.role==='tool' && message.content.includes('The method was fixed.'));
+      const [name,args] = loaded
+        ? ['respond_mode_agent',{reply:'Prepared a Results revision.',edits:[{operation:'replace',targetId:'results',after:'Accuracy rose to 82%.'}]}]
+        : ['read_project_source',{kind:'section',id:'methods'}];
+      return json(200,{choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{
+        id:loaded?'edit':'source',type:'function',function:{name,arguments:JSON.stringify(args)}
+      }]}}]});
+    }
     if (url.pathname === '/auth/v1/token') {
       if (url.searchParams.get('grant_type') === 'pkce') {
         const index = ['approved-code','second-approved-code','uninvited-code'].indexOf(data?.auth_code);
@@ -75,6 +85,8 @@ async function startStudio(t,{google = false} = {}) {
     const original = globalThis.fetch;
     globalThis.fetch = (input, options) => {
       const target = new URL(input);
+      if (target.href === 'https://openrouter.ai/api/v1/chat/completions')
+        return original('http://127.0.0.1:${fixturePort}/fixture-provider',options);
       if (target.origin !== 'https://example.supabase.co') throw Error('Unexpected outbound request in integration test.');
       return original('http://127.0.0.1:${fixturePort}' + target.pathname + target.search, options);
     };`;
@@ -195,4 +207,37 @@ test('hosted Google login uses PKCE and gates the session on the verified invite
   const account = await (await request('/api/account',{cookie})).json();
   assert.equal(account.account.id,accountIds[0]);
   assert.equal(account.account.canBringKey,true);
+});
+
+test('hosted Agent saves sources and approves proposals after a JSONB round trip',async t=>{
+  const studio=await startStudio(t,{google:true});
+  const {request}=studio;
+  const login=await googleCallback(studio,'approved-code');
+  const cookie=login.headers.getSetCookie().find(value=>value.startsWith('__Host-story-studio=')).split(';')[0];
+  const auth={cookie,account:accountIds[0]};
+  assert.equal((await request('/api/provider-keys',{...auth,method:'PUT',data:{openrouter:'fictional-provider-test-value'}})).status,200);
+  const first=await request('/api/state',auth);
+  const project={id:'paper',title:'Fixture paper',mode:'academic',schemaVersion:1,payload:{sections:[
+    {id:'methods',title:'Methods',text:'The method was fixed.'},
+    {id:'results',title:'Results',text:'The accuracy rose.'}
+  ]}};
+  const saved=await request('/api/state',{...auth,method:'PUT',revision:first.headers.get('etag'),data:{activeId:project.id,projects:[project]}});
+  assert.equal(saved.status,200);
+  const post=(path,data,account=auth)=>request(path,{...account,method:'POST',data});
+  const response=await post('/api/mode-agent',{storyId:project.id,revision:(await saved.json()).revision,
+    model:'deepseek/deepseek-v4.1-flash',instruction:'Revise the result.',targetKind:'section',targetId:'results'});
+  const {entry,revision,error}=await response.json();
+  assert.equal(response.status,200,error);
+  assert.equal(entry.proposal.status,'pending');
+  const source=await post('/api/mode-agent/source',{storyId:project.id,entryId:entry.id,index:1});
+  assert.equal(source.status,200);
+  assert.match((await source.json()).source.text,/method was fixed/);
+  const review={storyId:project.id,revision,proposalId:entry.proposal.id,decision:'approve'};
+  assert.equal((await post('/api/mode-agent/review',review,{})).status,401);
+  const applied=await post('/api/mode-agent/review',review);
+  assert.equal(applied.status,200,(await applied.json()).error);
+  const state=await (await request('/api/state',auth)).json();
+  const paper=state.projects.find(item=>item.id===project.id);
+  assert.equal(paper.payload.sections.find(item=>item.id==='results').text,'Accuracy rose to 82%.');
+  assert.equal(paper.modeAgentHistory[0].proposal.status,'approved');
 });

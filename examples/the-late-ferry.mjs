@@ -91,6 +91,21 @@ const starter = {
       "note": "The ferry departed Bellwether at 01:07 with the medical courier aboard and crossed past the east beacon, which flashed once.",
       "turn": 14,
       "storyTime": "1998-10-25T01:07"
+    },
+    {
+      "note": "At the morning harbor review, a reviewer offered a clean log entry that would strike the 23:15 figure of 2.1. Lina declined, kept both figures and both timestamps on record, and accepted responsibility for the delay. The cause of the alteration and the source of the horn remain unknown.",
+      "turn": 16,
+      "storyTime": "1998-10-25T07:30"
+    },
+    {
+      "note": "Mae added a margin pointer on the 23:15 line to the correction sheet, and a custody slip for the key and carbon: found 23:52, received 23:56, returned to cabinet 01:05. The slip was clipped behind the correction.",
+      "turn": 16,
+      "storyTime": "1998-10-25T07:30"
+    },
+    {
+      "note": "The ferry tied up on the far side at 01:41. The medical courier handed the cooler over at the hospital door at 02:05 and gave a short factual report, which Tomas logged with the crossing.",
+      "turn": 16,
+      "storyTime": "1998-10-25T02:05"
     }
   ],
   "relationships": [
@@ -170,6 +185,13 @@ const starter = {
       "label": "Lina cleared the held ferry to depart at 01:07 after two independent beacon confirmations, and Tomas waited for her clearance before casting off.",
       "turn": 14,
       "storyTime": "1998-10-25T01:07"
+    },
+    {
+      "from": "55ea8329-a89c-4a8e-899b-a2218d346fd4",
+      "to": "70f12c0a-2b06-4216-828b-78be82cce503",
+      "label": "After Lina refused a clean entry, Mae added a pointer and custody slip so the record reads without either of them present. They still disagree over how blame is shared.",
+      "turn": 16,
+      "storyTime": "1998-10-25T07:30"
     }
   ],
   "revisionNotes": [
@@ -407,7 +429,7 @@ const starter = {
       }
     ]
   },
-  "nextTurn": 15,
+  "nextTurn": 17,
   "cast": [
     {
       "id": "70f12c0a-2b06-4216-828b-78be82cce503",
@@ -699,26 +721,66 @@ const starter = {
       ],
       "speakerName": "Narrator",
       "speakerId": "story-studio:narrator"
+    },
+    {
+      "role": "user",
+      "content": "At the 07:30 harbor review on 25 October, add a closing scene in Lina’s close third. Pay off the separate correction and Sam’s evidence handoff. A reviewer asks for one clean entry and makes it easy for her to remove the ambiguous first figure. She insists both figures and the timestamps stay, and volunteers to take responsibility for the delay. Let Mae take one constructive action of her own. Establish that the earlier courier delivered the cooler by a short factual report. Leave the identity of whoever altered the log and the horn unresolved. End on a concrete echo of the light or the paper indentation, without explaining the metaphor. 450 to 550 words, restrained realistic dialogue.",
+      "contentSensitivity": "safe",
+      "turnNumber": 15,
+      "storyTime": "1998-10-25T07:30"
+    },
+    {
+      "role": "assistant",
+      "content": "The reviewer had the log open on the dispatch desk, the cabinet door standing wide behind her. Morning light came flat through the window, and the harbor beyond it was only water and gulls. Nothing in it hinted at a beacon.\n\n\"I've read the lot,\" the reviewer said. \"Your correction, the carbon, the observer's notebook, the deckhand's handoff at 23:56. It's thorough. It's also three pages where one would do.\"\n\n\"It's what we had,\" Lina said.\n\n\"Then let me make it simple.\" The reviewer turned the log toward her and tapped the 23:15 line. \"Strike the 2.1, enter 3.1 with today's date, initial it. The log reads clean, and nobody downstream has to wonder which figure is real. Nobody will blame you for tidying it.\"\n\nIt was an easy offer, and Lina saw that it was meant kindly.\n\n\"I'd rather it stayed as it is,\" she said. \"The 2.1 is what the entry said when I opened the cabinet. It was part of why I held the boat. If it's struck out, the hold has nothing to rest on, and anyone reading the 23:42 line will think I acted on a figure that was never there.\"\n\n\"And the second figure?\"\n\n\"Stays beside it, on the correction sheet, with the time we wrote it. Both figures, both timestamps. If the hold was wrong, the record should show exactly what I knew.\" She kept her hand flat on the page. \"The delay is mine. I called it, and I'll answer for it. I'd just like it answerable.\"\n\n\"Who changed the entry?\"\n\n\"Not established. I won't write that it is.\"\n\n\"And the horn from the channel? The log mentions it twice.\"\n\n\"Noor logged two. Tomas heard another before his radio check. The tender heard a horn too and said it wasn't theirs. We can't put every call to a time.\"\n\nThe reviewer studied her a moment, then sat back. \"I'll note that you declined the clean entry.\"\n\n\"Please do.\"\n\nMae had been standing by the cabinet with her pen. She stepped forward now. \"May I add something? It doesn't touch the original.\" She turned to the 23:15 line and wrote a short pointer in the margin: *See correction sheet, 25 Oct, 00:24.* Beneath it she initialed, then wrote a second line on a fresh slip: *Brass key, filed tooth, found in tide-board clip 23:52, received 23:56, returned to cabinet 01:05. Custody as logged.* \"So whoever reads the 2.1 finds the rest without hunting,\" she said. \"And whoever asks about the key doesn't have to ask us.\"\n\n\"That's useful,\" the reviewer said, and clipped the slip behind the correction.\n\nThe telephone rang. Lina answered, listened, and wrote as she did. \"Dispatch... Yes. Thank you.\" She set the receiver down. \"Ferry tied up on the far side at 01:41. The courier handed the cooler over at the hospital door at 02:05. That was the hospital's own time. Tomas logged the crossing and the courier's report with it.\"\n\n\"Then the paper held,\" the reviewer said.\n\n\"The paper's still here,\" Lina said.\n\nWhen the reviewer had gone to find coffee, Mae lingered at the desk. Neither of them spoke about the entry, or the key, or whose hand had leaned on the pen. Lina lifted the 23:15 page and tilted it toward the window. The low sun slid across the sheet beneath, and the faint groove of the 3.1 caught the light and held it, one pale stroke in the grain of the paper.",
+      "speakerId": "story-studio:narrator",
+      "speakerName": "Narrator",
+      "contentSensitivity": "safe",
+      "storyTime": "1998-10-25T07:30",
+      "startsChapter": true,
+      "turnNumber": 16,
+      "appliedGraphUpdates": [
+        {
+          "kind": "plot",
+          "note": "At the morning harbor review, a reviewer offered a clean log entry that would strike the 23:15 figure of 2.1. Lina declined, kept both figures and both timestamps on record, and accepted responsibility for the delay. The cause of the alteration and the source of the horn remain unknown.",
+          "storyTime": "1998-10-25T07:30"
+        },
+        {
+          "kind": "plot",
+          "note": "Mae added a margin pointer on the 23:15 line to the correction sheet, and a custody slip for the key and carbon: found 23:52, received 23:56, returned to cabinet 01:05. The slip was clipped behind the correction.",
+          "storyTime": "1998-10-25T07:30"
+        },
+        {
+          "kind": "plot",
+          "note": "The ferry tied up on the far side at 01:41. The medical courier handed the cooler over at the hospital door at 02:05 and gave a short factual report, which Tomas logged with the crossing.",
+          "storyTime": "1998-10-25T02:05"
+        },
+        {
+          "kind": "relationship",
+          "from": "Mae Chen",
+          "to": "Lina Park",
+          "label": "After Lina refused a clean entry, Mae added a pointer and custody slip so the record reads without either of them present. They still disagree over how blame is shared."
+        }
+      ]
     }
   ],
   "storyFlow": {
     "source": "anthropic",
-    "afterTurn": 14,
+    "afterTurn": 16,
     "options": [
       {
-        "title": "Mae audits the carbons",
-        "direction": "At about 01:25, in Mae's close third, with the ferry gone and Lina on the radio, Mae pages back through earlier duplicate sheets in the cabinet, looking for pressed impressions or odd corrections. Let the physical pages decide what she finds and what she chooses to tell Lina. Don't name who altered the 23:15 entry.",
-        "consequence": "Advances the log mystery and tests Mae's loyalty against the record, using the carbon as a working tool."
+        "title": "Mae checks the access trail",
+        "direction": "Shift to Mae in close third the afternoon after the review. She pulls the cabinet's key-signing sheet and the shift rota to see who could have reached the log between 22:00 and 23:15. She finds a gap she cannot explain without asking a coworker. Keep the author unknown. Show her weighing whom to ask first, and what each question would cost.",
+        "consequence": "Advances the mystery through the paper trail and tests Mae's loyalty to the office against her duty to the record."
       },
       {
-        "title": "Noor inspects the east beacon",
-        "direction": "At about 01:40, in Noor's close third, she goes out to the east beacon housing with her lantern to check what the double flash, the dark spell and the return to a single flash left behind. Let a plain physical detail, such as a switch, a lamp, a timer or a footprint, add to the picture without settling cause, the horn's source or blame.",
-        "consequence": "Advances the beacon and horn threads through evidence while keeping blame open."
+        "title": "Sam and the horn at the breakwater",
+        "direction": "Shift to Sam in close third on the next morning run. Tomas sends him to check the fog horn housing and the beacon's power box, which the tender's skipper mentioned. Sam finds physical evidence that the horn's timer was set by hand, but not by whom. He must decide whether to report it to Dispatch at once or talk to Tomas first.",
+        "consequence": "Moves the horn and dark beacon toward a physical source while the source of the altered log stays open."
       },
       {
-        "title": "The morning review begins",
-        "direction": "At 07:30 on 25 October, in Lina's close third, the port's review of the night opens at the log cabinet. Lay out the key, the blue carbon, the written correction and the departure times on the desk. Let her decide how much she says about the hold, and let one coworker's account differ slightly from another's. Leave the alteration unresolved.",
-        "consequence": "Moves the loyalty-versus-accurate-record tension to a formal reckoning, with the ferry's departure now part of the record."
+        "title": "Noor compares the tender's record",
+        "direction": "Shift to Noor in close third at the tide gauge. The tender's skipper sends his written times for the beacon and the horn. Noor lays them beside her 00:34 reading and her 23:15 notebook line. She finds one small timing mismatch that could be a clock error or could matter. She decides whether to tell Mae before Lina.",
+        "consequence": "Tests the independent records against each other and puts Noor and Mae's cross-checking under pressure, without naming who changed the log."
       }
     ]
   }
